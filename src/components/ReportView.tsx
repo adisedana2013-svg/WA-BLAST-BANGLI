@@ -536,7 +536,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
               Distribusi Jatuh Tempo per Tahun
             </h3>
 
-            <div className="border border-slate-300 rounded-none overflow-hidden max-h-[640px] overflow-y-auto custom-scrollbar">
+            <div className="border border-slate-300 rounded-none overflow-hidden max-h-[640px] overflow-y-auto custom-scrollbar print:max-h-none print:overflow-visible">
               <table className="w-full text-xs sm:text-sm border-collapse">
                 <thead className="sticky top-0 z-10">
                   <tr className="bg-[#1e4b8a] text-white">

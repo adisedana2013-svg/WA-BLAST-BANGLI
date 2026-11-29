@@ -1,4 +1,5 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Printer,
   Download,
@@ -113,6 +114,35 @@ export const MonthlyMonevReport: React.FC<MonthlyMonevReportProps> = ({
   const [strategies, setStrategies] = useState<StrategyItem[]>(DEFAULT_STRATEGIES);
   const [newIssueText, setNewIssueText] = useState('');
   const [kopImgError, setKopImgError] = useState(false);
+  const [kopSrc, setKopSrc] = useState<string>('/assets/aistudio/image_8d1e3cd1.png');
+
+  useEffect(() => {
+    document.body.classList.add('has-print-portal');
+    return () => {
+      document.body.classList.remove('has-print-portal');
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/assets/aistudio/image_8d1e3cd1.png')
+      .then(res => (res.ok ? res.blob() : Promise.reject(new Error('Image fetch failed'))))
+      .then(blob => {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          if (!cancelled && typeof reader.result === 'string') {
+            setKopSrc(reader.result);
+          }
+        };
+        reader.readAsDataURL(blob);
+      })
+      .catch(() => {
+        // Keep static path fallback
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const formatNum = (num: number) => new Intl.NumberFormat('id-ID').format(num);
   const formatPct = (pct: number) =>
@@ -278,7 +308,9 @@ export const MonthlyMonevReport: React.FC<MonthlyMonevReportProps> = ({
   }, [monevStats.breakdown]);
 
   const handlePrint = () => {
-    window.print();
+    requestAnimationFrame(() => {
+      window.print();
+    });
   };
 
   const handleExportMonevCSV = () => {
@@ -366,6 +398,666 @@ export const MonthlyMonevReport: React.FC<MonthlyMonevReportProps> = ({
 
     return `Berdasarkan hasil rekapitulasi sistem WA Blast UPTD. Pelayanan Pajak dan Retribusi Daerah Provinsi Bali di Kabupaten Bangli pada periode ${periodLabel}, dari total target sebanyak ${formatNum(monevStats.total)} unit kendaraan Wajib Pajak, telah berhasil dikirimkan notifikasi pengingat sebanyak ${formatNum(monevStats.sent)} unit (${formatPct(monevStats.successRate)}) dan masih terdapat ${formatNum(monevStats.pending)} unit (${formatPct(monevStats.pendingRate)}) dalam status antrian (pending). Capaian tersebut ${performanceClause}. Selain itu, teridentifikasi sebanyak ${formatNum(monevStats.dueSoonCount)} unit kendaraan berada pada kategori mendekati jatuh tempo (≤ 7 hari) dan ${formatNum(monevStats.overdueCount)} unit kendaraan tercatat telah melewati tanggal jatuh tempo (tunggakan) yang menjadi prioritas utama penjangkauan komunikasi persuasif.`;
   }, [monevStats, periodLabel]);
+
+  const isWideChart = monevStats.breakdown.length > 9;
+
+  const reportDocumentContent = (
+    <>
+      {/* KOP SURAT RESMI */}
+      <div className="mb-6 print:mb-4">
+        {!kopImgError ? (
+          <div className="w-full">
+            <img
+              src={kopSrc}
+              alt="Kop Surat Pemerintah Provinsi Bali - Badan Pendapatan Daerah UPTD. PPRD Kabupaten Bangli"
+              referrerPolicy="no-referrer"
+              loading="eager"
+              decoding="sync"
+              onError={() => setKopImgError(true)}
+              className="w-full h-auto object-contain max-h-[155px] mx-auto block"
+            />
+          </div>
+        ) : (
+            <div className="text-center py-4 space-y-1">
+              <p className="text-sm font-bold tracking-wide uppercase">Pemerintah Provinsi Bali</p>
+              <p className="text-base font-extrabold tracking-wide uppercase">
+                Badan Pendapatan Daerah
+              </p>
+              <p className="text-sm font-bold uppercase">
+                UPTD. Pelayanan Pajak dan Retribusi Daerah Provinsi Bali di Kabupaten Bangli
+              </p>
+              <p className="text-xs text-slate-700">
+                JL. Lettu Lila Nomor 11, Bangli (80613), Telepon : (0366) 5502329
+              </p>
+              <p className="text-xs text-slate-700">
+                Laman : www.bapenda.baliprov.go.id/category/samsatbangli, Pos-el :
+                uptdbangli2021@gmail.com
+              </p>
+            </div>
+          )}
+          {/* Classic Official Government Double Line Rule */}
+          <div className="mt-2 border-b-[3px] border-slate-900" />
+          <div className="mt-[2px] border-b border-slate-900" />
+        </div>
+
+        {/* JUDUL & IDENTITAS LAPORAN */}
+        <section className="text-center mb-7">
+          <h1 className="text-base sm:text-lg font-extrabold tracking-wide uppercase text-slate-950 leading-snug">
+            Laporan Monitoring dan Evaluasi Bulanan
+          </h1>
+          <h2 className="text-sm sm:text-base font-bold uppercase text-slate-800 mt-0.5 leading-snug">
+            Pelaksanaan Layanan Pengingat Pajak Kendaraan Bermotor (WA Blast)
+          </h2>
+          <p className="text-xs sm:text-sm font-semibold text-slate-700 mt-1">
+            Kabupaten Bangli · Periode Bulan {periodLabel}
+          </p>
+        </section>
+
+        {/* I. PENDAHULUAN */}
+        <section className="mb-7 space-y-2.5">
+          <h3 className="text-sm font-extrabold uppercase tracking-wide text-[#1e3a8a] border-b border-slate-200 pb-1.5">
+            I. Pendahuluan
+          </h3>
+          <p className="text-xs sm:text-[13px] leading-relaxed text-slate-800 text-justify">
+            Dalam rangka optimalisasi penerimaan Pendapatan Asli Daerah (PAD) khususnya sektor Pajak
+            Kendaraan Bermotor (PKB) serta meningkatkan kualitas pelayanan informasi kepada
+            masyarakat, UPTD. Pelayanan Pajak dan Retribusi Daerah Provinsi Bali di Kabupaten Bangli
+            melaksanakan program penyampaian pesan pengingat jatuh tempo pajak kendaraan secara
+            terstruktur melalui kanal WhatsApp (WA Blast). Laporan Monitoring dan Evaluasi ini disusun
+            untuk memberikan gambaran menyeluruh mengenai capaian realisasi pengiriman, distribusi
+            jatuh tempo objek pajak, kendala teknis maupun administratif di lapangan, serta rencana
+            strategis tindak lanjut pada periode bulan berikutnya.
+          </p>
+        </section>
+
+        {/* II. URAIAN DAN PENJELASAN HASIL DAN REALISASI */}
+        <section className="mb-7 space-y-4">
+          <h3 className="text-sm font-extrabold uppercase tracking-wide text-[#1e3a8a] border-b border-slate-200 pb-1.5">
+            II. Uraian dan Penjelasan Hasil dan Realisasi
+          </h3>
+
+          {/* 4 Metric Boxes */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 print-avoid-break">
+            <div className="bg-slate-50 border border-slate-300 rounded-lg p-3.5 text-center">
+              <p className="text-[10px] font-bold text-slate-600 uppercase tracking-wider">
+                Total Target Data
+              </p>
+              <p className="text-2xl font-extrabold text-[#1e4b8a] font-mono tabular-nums mt-1">
+                {formatNum(monevStats.total)}
+              </p>
+              <p className="text-[10px] text-slate-500 mt-0.5">Objek Kendaraan</p>
+            </div>
+
+            <div className="bg-emerald-50/70 border border-emerald-300 rounded-lg p-3.5 text-center">
+              <p className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider">
+                Realisasi Terkirim
+              </p>
+              <p className="text-2xl font-extrabold text-emerald-700 font-mono tabular-nums mt-1">
+                {formatNum(monevStats.sent)}
+              </p>
+              <p className="text-[10px] text-emerald-700 font-semibold mt-0.5">
+                {formatPct(monevStats.successRate)} dari target
+              </p>
+            </div>
+
+            <div className="bg-amber-50/70 border border-amber-300 rounded-lg p-3.5 text-center">
+              <p className="text-[10px] font-bold text-amber-800 uppercase tracking-wider">
+                Belum Terkirim (Pending)
+              </p>
+              <p className="text-2xl font-extrabold text-amber-700 font-mono tabular-nums mt-1">
+                {formatNum(monevStats.pending)}
+              </p>
+              <p className="text-[10px] text-amber-700 font-semibold mt-0.5">
+                {formatPct(monevStats.pendingRate)} sisa antrian
+              </p>
+            </div>
+
+            <div className="bg-rose-50/70 border border-rose-300 rounded-lg p-3.5 text-center">
+              <p className="text-[10px] font-bold text-rose-800 uppercase tracking-wider">
+                Prioritas Penagihan
+              </p>
+              <p className="text-2xl font-extrabold text-rose-700 font-mono tabular-nums mt-1">
+                {formatNum(monevStats.overdueCount + monevStats.dueSoonCount)}
+              </p>
+              <p className="text-[10px] text-rose-700 font-semibold mt-0.5">
+                {formatNum(monevStats.dueSoonCount)} H-7 · {formatNum(monevStats.overdueCount)} Tunggakan
+              </p>
+            </div>
+          </div>
+
+          <p className="text-xs sm:text-[13px] leading-relaxed text-slate-800 text-justify">
+            {realizationSummaryText}
+          </p>
+        </section>
+
+        {/* III. TABEL REKAPITULASI DATA & REALISASI */}
+        <section className="mb-7 space-y-5">
+          <h3 className="text-sm font-extrabold uppercase tracking-wide text-[#1e3a8a] border-b border-slate-200 pb-1.5">
+            III. Tabel Rekapitulasi Hasil dan Realisasi Pengiriman
+          </h3>
+
+          {/* Table 1: Status Pengiriman & Klasifikasi Jatuh Tempo */}
+          <div className="space-y-2">
+            <p className="text-xs font-bold text-slate-700 print:break-after-avoid">
+              Tabel 1. Rekapitulasi Status Pengiriman dan Klasifikasi Jatuh Tempo Wajib Pajak
+            </p>
+            <div className="border border-slate-300 overflow-hidden print:overflow-visible">
+              <table className="w-full text-xs border-collapse">
+                <thead>
+                  <tr className="bg-[#1e4b8a] text-white">
+                    <th className="py-2 px-3 text-left font-bold border border-[#1e4b8a] w-10">
+                      No
+                    </th>
+                    <th className="py-2 px-3 text-left font-bold border border-[#1e4b8a]">
+                      Indikator / Kategori Status
+                    </th>
+                    <th className="py-2 px-3 text-right font-bold border border-[#1e4b8a] w-28">
+                      Jumlah (Unit)
+                    </th>
+                    <th className="py-2 px-3 text-right font-bold border border-[#1e4b8a] w-24">
+                      Persentase
+                    </th>
+                    <th className="py-2 px-3 text-left font-bold border border-[#1e4b8a]">
+                      Keterangan Evaluasi
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr className="bg-white border-b border-slate-200">
+                    <td className="py-2 px-3 text-center font-mono border-x border-slate-200">1</td>
+                    <td className="py-2 px-3 font-semibold text-slate-800 border-x border-slate-200">
+                      Berhasil Terkirim (Sent)
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono tabular-nums font-semibold text-emerald-700 border-x border-slate-200">
+                      {formatNum(monevStats.sent)}
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono tabular-nums font-semibold text-emerald-700 border-x border-slate-200">
+                      {formatPct(monevStats.successRate)}
+                    </td>
+                    <td className="py-2 px-3 text-slate-600 border-x border-slate-200">
+                      Pesan pengingat pajak berhasil tersampaikan ke nomor WhatsApp Wajib Pajak
+                    </td>
+                  </tr>
+                  <tr className="bg-slate-50/50 border-b border-slate-200">
+                    <td className="py-2 px-3 text-center font-mono border-x border-slate-200">2</td>
+                    <td className="py-2 px-3 font-semibold text-slate-800 border-x border-slate-200">
+                      Belum Terkirim (Pending)
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono tabular-nums font-semibold text-amber-700 border-x border-slate-200">
+                      {formatNum(monevStats.pending)}
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono tabular-nums font-semibold text-amber-700 border-x border-slate-200">
+                      {formatPct(monevStats.pendingRate)}
+                    </td>
+                    <td className="py-2 px-3 text-slate-600 border-x border-slate-200">
+                      Menunggu jadwal pengiriman bertahap (batching) periode berjalan
+                    </td>
+                  </tr>
+                  <tr className="bg-white border-b border-slate-200">
+                    <td className="py-2 px-3 text-center font-mono border-x border-slate-200">3</td>
+                    <td className="py-2 px-3 font-semibold text-slate-800 border-x border-slate-200">
+                      Mendekati Jatuh Tempo (≤ 7 Hari)
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono tabular-nums border-x border-slate-200">
+                      {formatNum(monevStats.dueSoonCount)}
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono tabular-nums border-x border-slate-200">
+                      {formatPct(
+                        monevStats.total > 0 ? (monevStats.dueSoonCount / monevStats.total) * 100 : 0
+                      )}
+                    </td>
+                    <td className="py-2 px-3 text-slate-600 border-x border-slate-200">
+                      Prioritas utama pengingat preventif sebelum tanggal jatuh tempo
+                    </td>
+                  </tr>
+                  <tr className="bg-slate-50/50 border-b border-slate-300">
+                    <td className="py-2 px-3 text-center font-mono border-x border-slate-200">4</td>
+                    <td className="py-2 px-3 font-semibold text-slate-800 border-x border-slate-200">
+                      Lewat Jatuh Tempo (Tunggakan)
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono tabular-nums text-rose-700 font-semibold border-x border-slate-200">
+                      {formatNum(monevStats.overdueCount)}
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono tabular-nums text-rose-700 font-semibold border-x border-slate-200">
+                      {formatPct(
+                        monevStats.total > 0 ? (monevStats.overdueCount / monevStats.total) * 100 : 0
+                      )}
+                    </td>
+                    <td className="py-2 px-3 text-slate-600 border-x border-slate-200">
+                      Memerlukan himbauan persuasif & tindak lanjut penagihan aktif
+                    </td>
+                  </tr>
+                  <tr className="bg-slate-100 border-t-2 border-b-2 border-slate-900 font-bold">
+                    <td className="py-2 px-3 text-center border-x border-slate-200" colSpan={2}>
+                      Total Target Objek Pajak (Sent + Pending)
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono tabular-nums border-x border-slate-200">
+                      {formatNum(monevStats.total)}
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono tabular-nums border-x border-slate-200">
+                      100,0%
+                    </td>
+                    <td className="py-2 px-3 text-slate-700 border-x border-slate-200">
+                      Keseluruhan data terdaftar dalam sistem monitoring
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Table 2: Distribusi & Realisasi per Tahun Jatuh Tempo */}
+          <div className="space-y-2">
+            <p className="text-xs font-bold text-slate-700 print:break-after-avoid">
+              Tabel 2. Realisasi Pengiriman WA Blast Berdasarkan Tahun Jatuh Tempo Kendaraan
+            </p>
+            <div className="border border-slate-300 overflow-hidden print:overflow-visible">
+              <table className="w-full text-xs border-collapse">
+                <thead>
+                  <tr className="bg-[#1e4b8a] text-white">
+                    <th className="py-2 px-3 text-center font-bold border border-[#1e4b8a] w-28">
+                      Tahun Tempo
+                    </th>
+                    <th className="py-2 px-3 text-right font-bold border border-[#1e4b8a]">
+                      Total Target
+                    </th>
+                    <th className="py-2 px-3 text-right font-bold border border-[#1e4b8a]">
+                      Terkirim (Sent)
+                    </th>
+                    <th className="py-2 px-3 text-right font-bold border border-[#1e4b8a]">
+                      Pending
+                    </th>
+                    <th className="py-2 px-3 text-right font-bold border border-[#1e4b8a] w-28">
+                      Realisasi (%)
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {monevStats.breakdown.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-6 text-center text-slate-400 italic">
+                        Tidak ada rincian data untuk periode ini
+                      </td>
+                    </tr>
+                  ) : (
+                    monevStats.breakdown.map((row, idx) => (
+                      <tr
+                        key={row.label}
+                        className={`border-b border-slate-200 ${
+                          idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/40'
+                        }`}
+                      >
+                        <td className="py-1.5 px-3 text-center font-semibold text-slate-800 border-x border-slate-200">
+                          {row.label}
+                        </td>
+                        <td className="py-1.5 px-3 text-right font-mono tabular-nums text-slate-800 border-x border-slate-200">
+                          {formatNum(row.total)}
+                        </td>
+                        <td className="py-1.5 px-3 text-right font-mono tabular-nums text-emerald-700 font-semibold border-x border-slate-200">
+                          {formatNum(row.sent)}
+                        </td>
+                        <td className="py-1.5 px-3 text-right font-mono tabular-nums text-amber-700 border-x border-slate-200">
+                          {formatNum(row.pending)}
+                        </td>
+                        <td className="py-1.5 px-3 text-right font-mono tabular-nums text-slate-900 font-semibold border-x border-slate-200">
+                          {formatPct(row.rate)}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                  <tr className="bg-slate-100 border-t-2 border-b-2 border-slate-900 font-bold">
+                    <td className="py-2 px-3 text-center border-x border-slate-200">Total</td>
+                    <td className="py-2 px-3 text-right font-mono tabular-nums border-x border-slate-200">
+                      {formatNum(monevStats.total)}
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono tabular-nums text-emerald-800 border-x border-slate-200">
+                      {formatNum(monevStats.sent)}
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono tabular-nums text-amber-800 border-x border-slate-200">
+                      {formatNum(monevStats.pending)}
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono tabular-nums border-x border-slate-200">
+                      {formatPct(monevStats.successRate)}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        {/* IV. GRAFIK CAPAIAN & DISTRIBUSI */}
+        <section className="mb-7 space-y-4 print-avoid-break">
+          <h3 className="text-sm font-extrabold uppercase tracking-wide text-[#1e3a8a] border-b border-slate-200 pb-1.5 print:break-after-avoid">
+            IV. Grafik Visualisasi Capaian &amp; Distribusi
+          </h3>
+
+          <div className="grid grid-cols-1 md:grid-cols-12 print:grid-cols-12 gap-5 print:gap-3 items-stretch">
+            {/* Grafik 1: Pie Chart Proporsi Status */}
+            <div
+              className={`${
+                isWideChart
+                  ? 'md:col-span-12 print:col-span-12'
+                  : 'md:col-span-5 print:col-span-5'
+              } border border-slate-300 p-4 print:p-3 bg-white flex flex-col justify-between`}
+            >
+              <h4 className="text-xs font-bold text-slate-900 text-center uppercase tracking-wide mb-3">
+                Grafik 1. Proporsi Status Pengiriman
+              </h4>
+              <div
+                className={`flex ${
+                  isWideChart ? 'flex-col sm:flex-row print:flex-row' : 'flex-col'
+                } items-center justify-center gap-4 my-auto`}
+              >
+                <div className="w-[180px] h-[180px] shrink-0">
+                  <svg viewBox="0 0 190 190" className="w-full h-full">
+                    {pieGeometry.mode === 'empty' ? (
+                      <circle cx={95} cy={95} r={76} fill="#e2e8f0" />
+                    ) : pieGeometry.mode === 'allPending' ? (
+                      <circle cx={95} cy={95} r={76} fill="#c0504d" />
+                    ) : pieGeometry.mode === 'allSent' ? (
+                      <circle cx={95} cy={95} r={76} fill="#2563eb" />
+                    ) : (
+                      <>
+                        <path
+                          d={pieGeometry.pathSent}
+                          fill="#2563eb"
+                          stroke="#ffffff"
+                          strokeWidth="1.5"
+                        />
+                        <path
+                          d={pieGeometry.pathPending}
+                          fill="#c0504d"
+                          stroke="#ffffff"
+                          strokeWidth="1.5"
+                        />
+                      </>
+                    )}
+                    <circle cx={95} cy={95} r={42} fill="#ffffff" />
+                    <text
+                      x={95}
+                      y={92}
+                      textAnchor="middle"
+                      className="fill-slate-900 font-bold text-[15px]"
+                      style={{ fontFamily: 'JetBrains Mono, monospace' }}
+                    >
+                      {formatPct(monevStats.successRate)}
+                    </text>
+                    <text
+                      x={95}
+                      y={108}
+                      textAnchor="middle"
+                      className="fill-slate-500 font-semibold text-[9px] uppercase"
+                    >
+                      Realisasi
+                    </text>
+                  </svg>
+                </div>
+
+                <div
+                  className={`${
+                    isWideChart ? 'w-full sm:w-72 print:w-72' : 'w-full border-t border-slate-100 pt-3'
+                  } space-y-2 text-[11px]`}
+                >
+                  <div className="flex items-center justify-between gap-4">
+                    <span className="flex items-center gap-2 text-slate-700 font-medium">
+                      <span className="w-3 h-3 bg-[#2563eb] inline-block shrink-0" />
+                      Berhasil Terkirim (Sent)
+                    </span>
+                    <span className="font-mono tabular-nums font-bold text-slate-900">
+                      {formatNum(monevStats.sent)} ({formatPct(monevStats.successRate)})
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-4">
+                    <span className="flex items-center gap-2 text-slate-700 font-medium">
+                      <span className="w-3 h-3 bg-[#c0504d] inline-block shrink-0" />
+                      Belum Terkirim (Pending)
+                    </span>
+                    <span className="font-mono tabular-nums font-bold text-slate-900">
+                      {formatNum(monevStats.pending)} ({formatPct(monevStats.pendingRate)})
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Grafik 2: Bar Chart Target vs Terkirim per Kelompok Tahun */}
+            <div
+              className={`${
+                isWideChart
+                  ? 'md:col-span-12 print:col-span-12'
+                  : 'md:col-span-7 print:col-span-7'
+              } border border-slate-300 p-4 print:p-3 bg-white flex flex-col justify-between`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wide">
+                  Grafik 2. Target vs Realisasi Terkirim per Tahun
+                </h4>
+                <div className="flex items-center gap-3 text-[10px] font-semibold text-slate-600">
+                  <span className="flex items-center gap-1">
+                    <span className="w-2.5 h-2.5 bg-slate-300 inline-block" /> Target
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <span className="w-2.5 h-2.5 bg-[#1e4b8a] inline-block" /> Terkirim
+                  </span>
+                </div>
+              </div>
+
+              {monevStats.breakdown.length === 0 ? (
+                <div className="h-[220px] flex items-center justify-center text-xs text-slate-400 italic">
+                  Belum ada data untuk ditampilkan pada grafik
+                </div>
+              ) : (
+                <div className="w-full overflow-x-auto print:overflow-visible">
+                  <svg
+                    viewBox={`0 0 ${Math.max(420, monevStats.breakdown.length * 56 + 40)} 220`}
+                    className="w-full h-auto max-h-[220px]"
+                  >
+                    {/* Horizontal Grid Lines */}
+                    {[0, 0.25, 0.5, 0.75, 1].map((step, i) => {
+                      const y = 175 - step * 145;
+                      const val = Math.round(maxBarValue * step);
+                      return (
+                        <g key={i}>
+                          <line
+                            x1={38}
+                            y1={y}
+                            x2={Math.max(420, monevStats.breakdown.length * 56 + 30)}
+                            y2={y}
+                            stroke="#e2e8f0"
+                            strokeDasharray={step === 0 ? undefined : '3 3'}
+                            strokeWidth={step === 0 ? 1.2 : 1}
+                          />
+                          <text
+                            x={33}
+                            y={y + 3}
+                            textAnchor="end"
+                            className="fill-slate-400 text-[8.5px]"
+                            style={{ fontFamily: 'JetBrains Mono, monospace' }}
+                          >
+                            {val}
+                          </text>
+                        </g>
+                      );
+                    })}
+
+                    {/* Bars */}
+                    {monevStats.breakdown.map((item, idx) => {
+                      const groupX = 50 + idx * 54;
+                      const hTotal = Math.max(2, (item.total / maxBarValue) * 145);
+                      const hSent = item.sent > 0 ? Math.max(2, (item.sent / maxBarValue) * 145) : 0;
+                      const yTotal = 175 - hTotal;
+                      const ySent = 175 - hSent;
+
+                      return (
+                        <g key={item.label}>
+                          {/* Target Bar */}
+                          <rect
+                            x={groupX}
+                            y={yTotal}
+                            width={18}
+                            height={hTotal}
+                            fill="#cbd5e1"
+                            rx={2}
+                          />
+                          <text
+                            x={groupX + 9}
+                            y={yTotal - 4}
+                            textAnchor="middle"
+                            className="fill-slate-600 text-[8px] font-semibold"
+                            style={{ fontFamily: 'JetBrains Mono, monospace' }}
+                          >
+                            {item.total}
+                          </text>
+
+                          {/* Sent Bar */}
+                          <rect
+                            x={groupX + 20}
+                            y={ySent}
+                            width={18}
+                            height={hSent}
+                            fill="#1e4b8a"
+                            rx={2}
+                          />
+                          {item.sent > 0 && (
+                            <text
+                              x={groupX + 29}
+                              y={ySent - 4}
+                              textAnchor="middle"
+                              className="fill-[#1e4b8a] text-[8px] font-bold"
+                              style={{ fontFamily: 'JetBrains Mono, monospace' }}
+                            >
+                              {item.sent}
+                            </text>
+                          )}
+
+                          {/* Year Label */}
+                          <text
+                            x={groupX + 19}
+                            y={192}
+                            textAnchor="middle"
+                            className="fill-slate-700 text-[9px] font-bold"
+                          >
+                            {item.label}
+                          </text>
+                        </g>
+                      );
+                    })}
+                  </svg>
+                </div>
+              )}
+            </div>
+          </div>
+        </section>
+
+        {/* V. IDENTIFIKASI PERMASALAHAN */}
+        <section className="mb-7 space-y-2.5">
+          <h3 className="text-sm font-extrabold uppercase tracking-wide text-[#1e3a8a] border-b border-slate-200 pb-1.5 print:break-after-avoid">
+            V. Identifikasi Permasalahan dan Kendala di Lapangan
+          </h3>
+          <p className="text-xs sm:text-[13px] text-slate-700 leading-relaxed print:break-after-avoid">
+            Selama periode pelaksanaan pengingat pajak kendaraan bermotor melalui WA Blast di
+            Kabupaten Bangli, ditemukan beberapa kendala operasional sebagai berikut:
+          </p>
+          <ol className="list-decimal pl-5 space-y-1.5 text-xs sm:text-[13px] text-slate-800 leading-relaxed">
+            {issues.map((iss, idx) => (
+              <li key={idx} className="pl-1 text-justify print-avoid-break">
+                {iss}
+              </li>
+            ))}
+          </ol>
+        </section>
+
+        {/* VI. RENCANA STRATEGI & TINDAK LANJUT */}
+        <section className="mb-8 space-y-3">
+          <h3 className="text-sm font-extrabold uppercase tracking-wide text-[#1e3a8a] border-b border-slate-200 pb-1.5 print:break-after-avoid">
+            VI. Rencana Strategi dan Langkah Tindak Lanjut
+          </h3>
+          <p className="text-xs sm:text-[13px] text-slate-700 leading-relaxed print:break-after-avoid">
+            Sebagai upaya perbaikan dan peningkatan persentase keberhasilan pengiriman pada bulan
+            berikutnya, ditetapkan rencana strategi operasional sebagai berikut:
+          </p>
+
+          <div className="border border-slate-300 overflow-hidden print:overflow-visible">
+            <table className="w-full text-xs border-collapse">
+              <thead>
+                <tr className="bg-[#1e4b8a] text-white">
+                  <th className="py-2 px-3 text-center font-bold border border-[#1e4b8a] w-10">
+                    No
+                  </th>
+                  <th className="py-2 px-3 text-left font-bold border border-[#1e4b8a] w-48">
+                    Permasalahan Utama
+                  </th>
+                  <th className="py-2 px-3 text-left font-bold border border-[#1e4b8a]">
+                    Rencana Strategi &amp; Langkah Aksi
+                  </th>
+                  <th className="py-2 px-3 text-left font-bold border border-[#1e4b8a] w-32">
+                    Target Waktu
+                  </th>
+                  <th className="py-2 px-3 text-left font-bold border border-[#1e4b8a] w-32">
+                    Penanggung Jawab
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {strategies.map((st, idx) => (
+                  <tr
+                    key={st.id}
+                    className={`border-b border-slate-200 ${
+                      idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/40'
+                    }`}
+                  >
+                    <td className="py-2 px-3 text-center font-mono border-x border-slate-200 align-top">
+                      {idx + 1}
+                    </td>
+                    <td className="py-2 px-3 font-semibold text-slate-800 border-x border-slate-200 align-top">
+                      {st.issue}
+                    </td>
+                    <td className="py-2 px-3 text-slate-700 border-x border-slate-200 align-top leading-relaxed">
+                      {st.strategy}
+                    </td>
+                    <td className="py-2 px-3 text-slate-700 border-x border-slate-200 align-top font-medium">
+                      {st.timeline}
+                    </td>
+                    <td className="py-2 px-3 text-slate-700 border-x border-slate-200 align-top">
+                      {st.pic}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        {/* VII. PENUTUP & TANDA TANGAN */}
+        <section className="space-y-6 print-avoid-break">
+          <div className="space-y-2">
+            <h3 className="text-sm font-extrabold uppercase tracking-wide text-[#1e3a8a] border-b border-slate-200 pb-1.5">
+              VII. Penutup
+            </h3>
+            <p className="text-xs sm:text-[13px] leading-relaxed text-slate-800 text-justify">
+              Demikian Laporan Monitoring dan Evaluasi pelaksanaan layanan WA Blast pengingat pajak
+              kendaraan bermotor di Kabupaten Bangli periode {periodLabel} ini disusun sebagai bahan
+              evaluasi kinerja dan dasar pengambilan langkah strategis guna mendukung optimalisasi
+              pelayanan serta peningkatan kepatuhan Wajib Pajak di lingkungan UPTD. Pelayanan Pajak
+              dan Retribusi Daerah Provinsi Bali di Kabupaten Bangli.
+            </p>
+          </div>
+
+          <div className="flex justify-end pt-4">
+            <div className="w-full sm:w-80 text-center text-xs sm:text-[13px] space-y-1">
+              <p className="text-slate-800">Bangli, {todayFormatted}</p>
+              <p className="font-bold text-slate-900 leading-snug">{signatoryTitle}</p>
+              <div className="h-20" />
+              <p className="font-bold text-slate-900 underline underline-offset-4">
+                {signatoryName}
+              </p>
+              <p className="text-slate-700 font-mono text-xs">{signatoryNip}</p>
+            </div>
+          </div>
+        </section>
+    </>
+  );
 
   return (
     <div className="space-y-6">
@@ -639,640 +1331,19 @@ export const MonthlyMonevReport: React.FC<MonthlyMonevReportProps> = ({
         )}
       </div>
 
-      {/* Printable Official Document Sheet */}
-      <article className="bg-white border border-slate-200 rounded-xl shadow-sm max-w-[980px] mx-auto p-6 sm:p-10 md:p-12 text-slate-900 print:border-none print:shadow-none print:p-0 print:max-w-none">
-        {/* KOP SURAT RESMI */}
-        <header className="mb-6">
-          {!kopImgError ? (
-            <div className="w-full">
-              <img
-                src="/assets/aistudio/image_8d1e3cd1.png"
-                alt="Kop Surat Pemerintah Provinsi Bali - Badan Pendapatan Daerah UPTD. PPRD Kabupaten Bangli"
-                referrerPolicy="no-referrer"
-                onError={() => setKopImgError(true)}
-                className="w-full h-auto object-contain max-h-[155px] mx-auto block"
-              />
-            </div>
-          ) : (
-            <div className="text-center py-4 space-y-1">
-              <p className="text-sm font-bold tracking-wide uppercase">Pemerintah Provinsi Bali</p>
-              <p className="text-base font-extrabold tracking-wide uppercase">
-                Badan Pendapatan Daerah
-              </p>
-              <p className="text-sm font-bold uppercase">
-                UPTD. Pelayanan Pajak dan Retribusi Daerah Provinsi Bali di Kabupaten Bangli
-              </p>
-              <p className="text-xs text-slate-700">
-                JL. Lettu Lila Nomor 11, Bangli (80613), Telepon : (0366) 5502329
-              </p>
-              <p className="text-xs text-slate-700">
-                Laman : www.bapenda.baliprov.go.id/category/samsatbangli, Pos-el :
-                uptdbangli2021@gmail.com
-              </p>
-            </div>
-          )}
-          {/* Classic Official Government Double Line Rule */}
-          <div className="mt-2 border-b-[3px] border-slate-900" />
-          <div className="mt-[2px] border-b border-slate-900" />
-        </header>
-
-        {/* JUDUL & IDENTITAS LAPORAN */}
-        <section className="text-center mb-7">
-          <h1 className="text-base sm:text-lg font-extrabold tracking-wide uppercase text-slate-950 leading-snug">
-            Laporan Monitoring dan Evaluasi Bulanan
-          </h1>
-          <h2 className="text-sm sm:text-base font-bold uppercase text-slate-800 mt-0.5 leading-snug">
-            Pelaksanaan Layanan Pengingat Pajak Kendaraan Bermotor (WA Blast)
-          </h2>
-          <p className="text-xs sm:text-sm font-semibold text-slate-700 mt-1">
-            Kabupaten Bangli · Periode Bulan {periodLabel}
-          </p>
-        </section>
-
-        {/* I. PENDAHULUAN */}
-        <section className="mb-7 space-y-2.5">
-          <h3 className="text-sm font-extrabold uppercase tracking-wide text-[#1e3a8a] border-b border-slate-200 pb-1.5">
-            I. Pendahuluan
-          </h3>
-          <p className="text-xs sm:text-[13px] leading-relaxed text-slate-800 text-justify">
-            Dalam rangka optimalisasi penerimaan Pendapatan Asli Daerah (PAD) khususnya sektor Pajak
-            Kendaraan Bermotor (PKB) serta meningkatkan kualitas pelayanan informasi kepada
-            masyarakat, UPTD. Pelayanan Pajak dan Retribusi Daerah Provinsi Bali di Kabupaten Bangli
-            melaksanakan program penyampaian pesan pengingat jatuh tempo pajak kendaraan secara
-            terstruktur melalui kanal WhatsApp (WA Blast). Laporan Monitoring dan Evaluasi ini disusun
-            untuk memberikan gambaran menyeluruh mengenai capaian realisasi pengiriman, distribusi
-            jatuh tempo objek pajak, kendala teknis maupun administratif di lapangan, serta rencana
-            strategis tindak lanjut pada periode bulan berikutnya.
-          </p>
-        </section>
-
-        {/* II. URAIAN DAN PENJELASAN HASIL DAN REALISASI */}
-        <section className="mb-7 space-y-4">
-          <h3 className="text-sm font-extrabold uppercase tracking-wide text-[#1e3a8a] border-b border-slate-200 pb-1.5">
-            II. Uraian dan Penjelasan Hasil dan Realisasi
-          </h3>
-
-          {/* 4 Metric Boxes */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 print-avoid-break">
-            <div className="bg-slate-50 border border-slate-300 rounded-lg p-3.5 text-center">
-              <p className="text-[10px] font-bold text-slate-600 uppercase tracking-wider">
-                Total Target Data
-              </p>
-              <p className="text-2xl font-extrabold text-[#1e4b8a] font-mono tabular-nums mt-1">
-                {formatNum(monevStats.total)}
-              </p>
-              <p className="text-[10px] text-slate-500 mt-0.5">Objek Kendaraan</p>
-            </div>
-
-            <div className="bg-emerald-50/70 border border-emerald-300 rounded-lg p-3.5 text-center">
-              <p className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider">
-                Realisasi Terkirim
-              </p>
-              <p className="text-2xl font-extrabold text-emerald-700 font-mono tabular-nums mt-1">
-                {formatNum(monevStats.sent)}
-              </p>
-              <p className="text-[10px] text-emerald-700 font-semibold mt-0.5">
-                {formatPct(monevStats.successRate)} dari target
-              </p>
-            </div>
-
-            <div className="bg-amber-50/70 border border-amber-300 rounded-lg p-3.5 text-center">
-              <p className="text-[10px] font-bold text-amber-800 uppercase tracking-wider">
-                Belum Terkirim (Pending)
-              </p>
-              <p className="text-2xl font-extrabold text-amber-700 font-mono tabular-nums mt-1">
-                {formatNum(monevStats.pending)}
-              </p>
-              <p className="text-[10px] text-amber-700 font-semibold mt-0.5">
-                {formatPct(monevStats.pendingRate)} sisa antrian
-              </p>
-            </div>
-
-            <div className="bg-rose-50/70 border border-rose-300 rounded-lg p-3.5 text-center">
-              <p className="text-[10px] font-bold text-rose-800 uppercase tracking-wider">
-                Prioritas Penagihan
-              </p>
-              <p className="text-2xl font-extrabold text-rose-700 font-mono tabular-nums mt-1">
-                {formatNum(monevStats.overdueCount + monevStats.dueSoonCount)}
-              </p>
-              <p className="text-[10px] text-rose-700 font-semibold mt-0.5">
-                {formatNum(monevStats.dueSoonCount)} H-7 · {formatNum(monevStats.overdueCount)} Tunggakan
-              </p>
-            </div>
-          </div>
-
-          <p className="text-xs sm:text-[13px] leading-relaxed text-slate-800 text-justify">
-            {realizationSummaryText}
-          </p>
-        </section>
-
-        {/* III. TABEL REKAPITULASI DATA & REALISASI */}
-        <section className="mb-7 space-y-5">
-          <h3 className="text-sm font-extrabold uppercase tracking-wide text-[#1e3a8a] border-b border-slate-200 pb-1.5">
-            III. Tabel Rekapitulasi Hasil dan Realisasi Pengiriman
-          </h3>
-
-          {/* Table 1: Status Pengiriman & Klasifikasi Jatuh Tempo */}
-          <div className="print-avoid-break space-y-2">
-            <p className="text-xs font-bold text-slate-700">
-              Tabel 1. Rekapitulasi Status Pengiriman dan Klasifikasi Jatuh Tempo Wajib Pajak
-            </p>
-            <div className="border border-slate-300 overflow-hidden">
-              <table className="w-full text-xs border-collapse">
-                <thead>
-                  <tr className="bg-[#1e4b8a] text-white">
-                    <th className="py-2 px-3 text-left font-bold border border-[#1e4b8a] w-10">
-                      No
-                    </th>
-                    <th className="py-2 px-3 text-left font-bold border border-[#1e4b8a]">
-                      Indikator / Kategori Status
-                    </th>
-                    <th className="py-2 px-3 text-right font-bold border border-[#1e4b8a] w-28">
-                      Jumlah (Unit)
-                    </th>
-                    <th className="py-2 px-3 text-right font-bold border border-[#1e4b8a] w-24">
-                      Persentase
-                    </th>
-                    <th className="py-2 px-3 text-left font-bold border border-[#1e4b8a]">
-                      Keterangan Evaluasi
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr className="bg-white border-b border-slate-200">
-                    <td className="py-2 px-3 text-center font-mono border-x border-slate-200">1</td>
-                    <td className="py-2 px-3 font-semibold text-slate-800 border-x border-slate-200">
-                      Berhasil Terkirim (Sent)
-                    </td>
-                    <td className="py-2 px-3 text-right font-mono tabular-nums font-semibold text-emerald-700 border-x border-slate-200">
-                      {formatNum(monevStats.sent)}
-                    </td>
-                    <td className="py-2 px-3 text-right font-mono tabular-nums font-semibold text-emerald-700 border-x border-slate-200">
-                      {formatPct(monevStats.successRate)}
-                    </td>
-                    <td className="py-2 px-3 text-slate-600 border-x border-slate-200">
-                      Pesan pengingat pajak berhasil tersampaikan ke nomor WhatsApp Wajib Pajak
-                    </td>
-                  </tr>
-                  <tr className="bg-slate-50/50 border-b border-slate-200">
-                    <td className="py-2 px-3 text-center font-mono border-x border-slate-200">2</td>
-                    <td className="py-2 px-3 font-semibold text-slate-800 border-x border-slate-200">
-                      Belum Terkirim (Pending)
-                    </td>
-                    <td className="py-2 px-3 text-right font-mono tabular-nums font-semibold text-amber-700 border-x border-slate-200">
-                      {formatNum(monevStats.pending)}
-                    </td>
-                    <td className="py-2 px-3 text-right font-mono tabular-nums font-semibold text-amber-700 border-x border-slate-200">
-                      {formatPct(monevStats.pendingRate)}
-                    </td>
-                    <td className="py-2 px-3 text-slate-600 border-x border-slate-200">
-                      Menunggu jadwal pengiriman bertahap (batching) periode berjalan
-                    </td>
-                  </tr>
-                  <tr className="bg-white border-b border-slate-200">
-                    <td className="py-2 px-3 text-center font-mono border-x border-slate-200">3</td>
-                    <td className="py-2 px-3 font-semibold text-slate-800 border-x border-slate-200">
-                      Mendekati Jatuh Tempo (≤ 7 Hari)
-                    </td>
-                    <td className="py-2 px-3 text-right font-mono tabular-nums border-x border-slate-200">
-                      {formatNum(monevStats.dueSoonCount)}
-                    </td>
-                    <td className="py-2 px-3 text-right font-mono tabular-nums border-x border-slate-200">
-                      {formatPct(
-                        monevStats.total > 0 ? (monevStats.dueSoonCount / monevStats.total) * 100 : 0
-                      )}
-                    </td>
-                    <td className="py-2 px-3 text-slate-600 border-x border-slate-200">
-                      Prioritas utama pengingat preventif sebelum tanggal jatuh tempo
-                    </td>
-                  </tr>
-                  <tr className="bg-slate-50/50 border-b border-slate-300">
-                    <td className="py-2 px-3 text-center font-mono border-x border-slate-200">4</td>
-                    <td className="py-2 px-3 font-semibold text-slate-800 border-x border-slate-200">
-                      Lewat Jatuh Tempo (Tunggakan)
-                    </td>
-                    <td className="py-2 px-3 text-right font-mono tabular-nums text-rose-700 font-semibold border-x border-slate-200">
-                      {formatNum(monevStats.overdueCount)}
-                    </td>
-                    <td className="py-2 px-3 text-right font-mono tabular-nums text-rose-700 font-semibold border-x border-slate-200">
-                      {formatPct(
-                        monevStats.total > 0 ? (monevStats.overdueCount / monevStats.total) * 100 : 0
-                      )}
-                    </td>
-                    <td className="py-2 px-3 text-slate-600 border-x border-slate-200">
-                      Memerlukan himbauan persuasif & tindak lanjut penagihan aktif
-                    </td>
-                  </tr>
-                  <tr className="bg-slate-100 border-t-2 border-b-2 border-slate-900 font-bold">
-                    <td className="py-2 px-3 text-center border-x border-slate-200" colSpan={2}>
-                      Total Target Objek Pajak (Sent + Pending)
-                    </td>
-                    <td className="py-2 px-3 text-right font-mono tabular-nums border-x border-slate-200">
-                      {formatNum(monevStats.total)}
-                    </td>
-                    <td className="py-2 px-3 text-right font-mono tabular-nums border-x border-slate-200">
-                      100,0%
-                    </td>
-                    <td className="py-2 px-3 text-slate-700 border-x border-slate-200">
-                      Keseluruhan data terdaftar dalam sistem monitoring
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          {/* Table 2: Distribusi & Realisasi per Tahun Jatuh Tempo */}
-          <div className="print-avoid-break space-y-2">
-            <p className="text-xs font-bold text-slate-700">
-              Tabel 2. Realisasi Pengiriman WA Blast Berdasarkan Tahun Jatuh Tempo Kendaraan
-            </p>
-            <div className="border border-slate-300 overflow-hidden">
-              <table className="w-full text-xs border-collapse">
-                <thead>
-                  <tr className="bg-[#1e4b8a] text-white">
-                    <th className="py-2 px-3 text-center font-bold border border-[#1e4b8a] w-28">
-                      Tahun Tempo
-                    </th>
-                    <th className="py-2 px-3 text-right font-bold border border-[#1e4b8a]">
-                      Total Target
-                    </th>
-                    <th className="py-2 px-3 text-right font-bold border border-[#1e4b8a]">
-                      Terkirim (Sent)
-                    </th>
-                    <th className="py-2 px-3 text-right font-bold border border-[#1e4b8a]">
-                      Pending
-                    </th>
-                    <th className="py-2 px-3 text-right font-bold border border-[#1e4b8a] w-28">
-                      Realisasi (%)
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {monevStats.breakdown.length === 0 ? (
-                    <tr>
-                      <td colSpan={5} className="py-6 text-center text-slate-400 italic">
-                        Tidak ada rincian data untuk periode ini
-                      </td>
-                    </tr>
-                  ) : (
-                    monevStats.breakdown.map((row, idx) => (
-                      <tr
-                        key={row.label}
-                        className={`border-b border-slate-200 ${
-                          idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/40'
-                        }`}
-                      >
-                        <td className="py-1.5 px-3 text-center font-semibold text-slate-800 border-x border-slate-200">
-                          {row.label}
-                        </td>
-                        <td className="py-1.5 px-3 text-right font-mono tabular-nums text-slate-800 border-x border-slate-200">
-                          {formatNum(row.total)}
-                        </td>
-                        <td className="py-1.5 px-3 text-right font-mono tabular-nums text-emerald-700 font-semibold border-x border-slate-200">
-                          {formatNum(row.sent)}
-                        </td>
-                        <td className="py-1.5 px-3 text-right font-mono tabular-nums text-amber-700 border-x border-slate-200">
-                          {formatNum(row.pending)}
-                        </td>
-                        <td className="py-1.5 px-3 text-right font-mono tabular-nums text-slate-900 font-semibold border-x border-slate-200">
-                          {formatPct(row.rate)}
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                  <tr className="bg-slate-100 border-t-2 border-b-2 border-slate-900 font-bold">
-                    <td className="py-2 px-3 text-center border-x border-slate-200">Total</td>
-                    <td className="py-2 px-3 text-right font-mono tabular-nums border-x border-slate-200">
-                      {formatNum(monevStats.total)}
-                    </td>
-                    <td className="py-2 px-3 text-right font-mono tabular-nums text-emerald-800 border-x border-slate-200">
-                      {formatNum(monevStats.sent)}
-                    </td>
-                    <td className="py-2 px-3 text-right font-mono tabular-nums text-amber-800 border-x border-slate-200">
-                      {formatNum(monevStats.pending)}
-                    </td>
-                    <td className="py-2 px-3 text-right font-mono tabular-nums border-x border-slate-200">
-                      {formatPct(monevStats.successRate)}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </section>
-
-        {/* IV. GRAFIK CAPAIAN & DISTRIBUSI */}
-        <section className="mb-7 space-y-4 print-avoid-break">
-          <h3 className="text-sm font-extrabold uppercase tracking-wide text-[#1e3a8a] border-b border-slate-200 pb-1.5">
-            IV. Grafik Visualisasi Capaian &amp; Distribusi
-          </h3>
-
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-stretch">
-            {/* Grafik 1: Pie Chart Proporsi Status */}
-            <div className="md:col-span-5 border border-slate-300 p-4 bg-white flex flex-col justify-between">
-              <h4 className="text-xs font-bold text-slate-900 text-center uppercase tracking-wide mb-3">
-                Grafik 1. Proporsi Status Pengiriman
-              </h4>
-              <div className="flex flex-col items-center justify-center gap-4 my-auto">
-                <div className="w-[180px] h-[180px]">
-                  <svg viewBox="0 0 190 190" className="w-full h-full">
-                    {pieGeometry.mode === 'empty' ? (
-                      <circle cx={95} cy={95} r={76} fill="#e2e8f0" />
-                    ) : pieGeometry.mode === 'allPending' ? (
-                      <circle cx={95} cy={95} r={76} fill="#c0504d" />
-                    ) : pieGeometry.mode === 'allSent' ? (
-                      <circle cx={95} cy={95} r={76} fill="#2563eb" />
-                    ) : (
-                      <>
-                        <path
-                          d={pieGeometry.pathSent}
-                          fill="#2563eb"
-                          stroke="#ffffff"
-                          strokeWidth="1.5"
-                        />
-                        <path
-                          d={pieGeometry.pathPending}
-                          fill="#c0504d"
-                          stroke="#ffffff"
-                          strokeWidth="1.5"
-                        />
-                      </>
-                    )}
-                    <circle cx={95} cy={95} r={42} fill="#ffffff" />
-                    <text
-                      x={95}
-                      y={92}
-                      textAnchor="middle"
-                      className="fill-slate-900 font-bold text-[15px]"
-                      style={{ fontFamily: 'JetBrains Mono, monospace' }}
-                    >
-                      {formatPct(monevStats.successRate)}
-                    </text>
-                    <text
-                      x={95}
-                      y={108}
-                      textAnchor="middle"
-                      className="fill-slate-500 font-semibold text-[9px] uppercase"
-                    >
-                      Realisasi
-                    </text>
-                  </svg>
-                </div>
-
-                <div className="w-full space-y-1.5 text-[11px] border-t border-slate-100 pt-3">
-                  <div className="flex items-center justify-between">
-                    <span className="flex items-center gap-2 text-slate-700 font-medium">
-                      <span className="w-3 h-3 bg-[#2563eb] inline-block shrink-0" />
-                      Berhasil Terkirim (Sent)
-                    </span>
-                    <span className="font-mono tabular-nums font-bold text-slate-900">
-                      {formatNum(monevStats.sent)} ({formatPct(monevStats.successRate)})
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="flex items-center gap-2 text-slate-700 font-medium">
-                      <span className="w-3 h-3 bg-[#c0504d] inline-block shrink-0" />
-                      Belum Terkirim (Pending)
-                    </span>
-                    <span className="font-mono tabular-nums font-bold text-slate-900">
-                      {formatNum(monevStats.pending)} ({formatPct(monevStats.pendingRate)})
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Grafik 2: Bar Chart Target vs Terkirim per Kelompok Tahun */}
-            <div className="md:col-span-7 border border-slate-300 p-4 bg-white flex flex-col justify-between">
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wide">
-                  Grafik 2. Target vs Realisasi Terkirim per Tahun
-                </h4>
-                <div className="flex items-center gap-3 text-[10px] font-semibold text-slate-600">
-                  <span className="flex items-center gap-1">
-                    <span className="w-2.5 h-2.5 bg-slate-300 inline-block" /> Target
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <span className="w-2.5 h-2.5 bg-[#1e4b8a] inline-block" /> Terkirim
-                  </span>
-                </div>
-              </div>
-
-              {monevStats.breakdown.length === 0 ? (
-                <div className="h-[220px] flex items-center justify-center text-xs text-slate-400 italic">
-                  Belum ada data untuk ditampilkan pada grafik
-                </div>
-              ) : (
-                <div className="w-full overflow-x-auto">
-                  <svg
-                    viewBox={`0 0 ${Math.max(420, monevStats.breakdown.length * 56 + 40)} 220`}
-                    className="w-full h-[220px]"
-                  >
-                    {/* Horizontal Grid Lines */}
-                    {[0, 0.25, 0.5, 0.75, 1].map((step, i) => {
-                      const y = 175 - step * 145;
-                      const val = Math.round(maxBarValue * step);
-                      return (
-                        <g key={i}>
-                          <line
-                            x1={38}
-                            y1={y}
-                            x2={Math.max(420, monevStats.breakdown.length * 56 + 30)}
-                            y2={y}
-                            stroke="#e2e8f0"
-                            strokeDasharray={step === 0 ? undefined : '3 3'}
-                            strokeWidth={step === 0 ? 1.2 : 1}
-                          />
-                          <text
-                            x={33}
-                            y={y + 3}
-                            textAnchor="end"
-                            className="fill-slate-400 text-[8.5px]"
-                            style={{ fontFamily: 'JetBrains Mono, monospace' }}
-                          >
-                            {val}
-                          </text>
-                        </g>
-                      );
-                    })}
-
-                    {/* Bars */}
-                    {monevStats.breakdown.map((item, idx) => {
-                      const groupX = 50 + idx * 54;
-                      const hTotal = Math.max(2, (item.total / maxBarValue) * 145);
-                      const hSent = item.sent > 0 ? Math.max(2, (item.sent / maxBarValue) * 145) : 0;
-                      const yTotal = 175 - hTotal;
-                      const ySent = 175 - hSent;
-
-                      return (
-                        <g key={item.label}>
-                          {/* Target Bar */}
-                          <rect
-                            x={groupX}
-                            y={yTotal}
-                            width={18}
-                            height={hTotal}
-                            fill="#cbd5e1"
-                            rx={2}
-                          />
-                          <text
-                            x={groupX + 9}
-                            y={yTotal - 4}
-                            textAnchor="middle"
-                            className="fill-slate-600 text-[8px] font-semibold"
-                            style={{ fontFamily: 'JetBrains Mono, monospace' }}
-                          >
-                            {item.total}
-                          </text>
-
-                          {/* Sent Bar */}
-                          <rect
-                            x={groupX + 20}
-                            y={ySent}
-                            width={18}
-                            height={hSent}
-                            fill="#1e4b8a"
-                            rx={2}
-                          />
-                          {item.sent > 0 && (
-                            <text
-                              x={groupX + 29}
-                              y={ySent - 4}
-                              textAnchor="middle"
-                              className="fill-[#1e4b8a] text-[8px] font-bold"
-                              style={{ fontFamily: 'JetBrains Mono, monospace' }}
-                            >
-                              {item.sent}
-                            </text>
-                          )}
-
-                          {/* Year Label */}
-                          <text
-                            x={groupX + 19}
-                            y={192}
-                            textAnchor="middle"
-                            className="fill-slate-700 text-[9px] font-bold"
-                          >
-                            {item.label}
-                          </text>
-                        </g>
-                      );
-                    })}
-                  </svg>
-                </div>
-              )}
-            </div>
-          </div>
-        </section>
-
-        {/* V. IDENTIFIKASI PERMASALAHAN */}
-        <section className="mb-7 space-y-2.5 print-avoid-break">
-          <h3 className="text-sm font-extrabold uppercase tracking-wide text-[#1e3a8a] border-b border-slate-200 pb-1.5">
-            V. Identifikasi Permasalahan dan Kendala di Lapangan
-          </h3>
-          <p className="text-xs sm:text-[13px] text-slate-700 leading-relaxed">
-            Selama periode pelaksanaan pengingat pajak kendaraan bermotor melalui WA Blast di
-            Kabupaten Bangli, ditemukan beberapa kendala operasional sebagai berikut:
-          </p>
-          <ol className="list-decimal pl-5 space-y-1.5 text-xs sm:text-[13px] text-slate-800 leading-relaxed">
-            {issues.map((iss, idx) => (
-              <li key={idx} className="pl-1 text-justify">
-                {iss}
-              </li>
-            ))}
-          </ol>
-        </section>
-
-        {/* VI. RENCANA STRATEGI & TINDAK LANJUT */}
-        <section className="mb-8 space-y-3 print-avoid-break">
-          <h3 className="text-sm font-extrabold uppercase tracking-wide text-[#1e3a8a] border-b border-slate-200 pb-1.5">
-            VI. Rencana Strategi dan Langkah Tindak Lanjut
-          </h3>
-          <p className="text-xs sm:text-[13px] text-slate-700 leading-relaxed">
-            Sebagai upaya perbaikan dan peningkatan persentase keberhasilan pengiriman pada bulan
-            berikutnya, ditetapkan rencana strategi operasional sebagai berikut:
-          </p>
-
-          <div className="border border-slate-300 overflow-hidden">
-            <table className="w-full text-xs border-collapse">
-              <thead>
-                <tr className="bg-[#1e4b8a] text-white">
-                  <th className="py-2 px-3 text-center font-bold border border-[#1e4b8a] w-10">
-                    No
-                  </th>
-                  <th className="py-2 px-3 text-left font-bold border border-[#1e4b8a] w-48">
-                    Permasalahan Utama
-                  </th>
-                  <th className="py-2 px-3 text-left font-bold border border-[#1e4b8a]">
-                    Rencana Strategi &amp; Langkah Aksi
-                  </th>
-                  <th className="py-2 px-3 text-left font-bold border border-[#1e4b8a] w-32">
-                    Target Waktu
-                  </th>
-                  <th className="py-2 px-3 text-left font-bold border border-[#1e4b8a] w-32">
-                    Penanggung Jawab
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {strategies.map((st, idx) => (
-                  <tr
-                    key={st.id}
-                    className={`border-b border-slate-200 ${
-                      idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/40'
-                    }`}
-                  >
-                    <td className="py-2 px-3 text-center font-mono border-x border-slate-200 align-top">
-                      {idx + 1}
-                    </td>
-                    <td className="py-2 px-3 font-semibold text-slate-800 border-x border-slate-200 align-top">
-                      {st.issue}
-                    </td>
-                    <td className="py-2 px-3 text-slate-700 border-x border-slate-200 align-top leading-relaxed">
-                      {st.strategy}
-                    </td>
-                    <td className="py-2 px-3 text-slate-700 border-x border-slate-200 align-top font-medium">
-                      {st.timeline}
-                    </td>
-                    <td className="py-2 px-3 text-slate-700 border-x border-slate-200 align-top">
-                      {st.pic}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-
-        {/* VII. PENUTUP & TANDA TANGAN */}
-        <section className="space-y-6 print-avoid-break">
-          <div className="space-y-2">
-            <h3 className="text-sm font-extrabold uppercase tracking-wide text-[#1e3a8a] border-b border-slate-200 pb-1.5">
-              VII. Penutup
-            </h3>
-            <p className="text-xs sm:text-[13px] leading-relaxed text-slate-800 text-justify">
-              Demikian Laporan Monitoring dan Evaluasi pelaksanaan layanan WA Blast pengingat pajak
-              kendaraan bermotor di Kabupaten Bangli periode {periodLabel} ini disusun sebagai bahan
-              evaluasi kinerja dan dasar pengambilan langkah strategis guna mendukung optimalisasi
-              pelayanan serta peningkatan kepatuhan Wajib Pajak di lingkungan UPTD. Pelayanan Pajak
-              dan Retribusi Daerah Provinsi Bali di Kabupaten Bangli.
-            </p>
-          </div>
-
-          <div className="flex justify-end pt-4">
-            <div className="w-full sm:w-80 text-center text-xs sm:text-[13px] space-y-1">
-              <p className="text-slate-800">Bangli, {todayFormatted}</p>
-              <p className="font-bold text-slate-900 leading-snug">{signatoryTitle}</p>
-              <div className="h-20" />
-              <p className="font-bold text-slate-900 underline underline-offset-4">
-                {signatoryName}
-              </p>
-              <p className="text-slate-700 font-mono text-xs">{signatoryNip}</p>
-            </div>
-          </div>
-        </section>
+      {/* On-screen Official Document Preview */}
+      <article className="bg-white border border-slate-200 rounded-xl shadow-sm max-w-[980px] mx-auto p-6 sm:p-10 md:p-12 text-slate-900 print:hidden">
+        {reportDocumentContent}
       </article>
+
+      {/* Isolated Direct-on-Body Portal for Reliable Multi-Page Printing */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <div className="print-portal-root bg-white text-slate-900 w-full">
+            {reportDocumentContent}
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

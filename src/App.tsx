@@ -1028,9 +1028,9 @@ export default function App() {
   }
 
   return (
-    <div className="flex h-screen bg-slate-50 font-sans overflow-hidden">
+    <div className="app-shell flex h-screen bg-slate-50 font-sans overflow-hidden print:block print:h-auto print:overflow-visible print:bg-white">
       {/* Sidebar */}
-      <nav className="w-64 bg-white flex flex-col flex-shrink-0 z-40 border-r border-slate-200">
+      <nav className="w-64 bg-white flex flex-col flex-shrink-0 z-40 border-r border-slate-200 print:hidden">
         <div className="p-8 border-b border-slate-50">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 bg-blue-600 rounded-lg flex items-center justify-center text-white font-bold text-xl shadow-lg shadow-blue-600/20">S</div>
@@ -1087,9 +1087,9 @@ export default function App() {
       </nav>
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden relative">
+      <div className="app-content flex-1 flex flex-col min-w-0 overflow-hidden relative print:block print:overflow-visible print:static">
         {/* Toast Notification Container */}
-        <div className="fixed top-6 right-6 z-[100] flex flex-col gap-2 pointer-events-none">
+        <div className="fixed top-6 right-6 z-[100] flex flex-col gap-2 pointer-events-none print:hidden">
           <AnimatePresence>
             {toasts.map(t => (
               <motion.div
@@ -1109,7 +1109,7 @@ export default function App() {
         </div>
 
         {/* Top Header */}
-        <header className="h-20 bg-white border-b border-slate-200 px-8 flex items-center justify-between flex-shrink-0 relative z-30">
+        <header className="app-topbar h-20 bg-white border-b border-slate-200 px-8 flex items-center justify-between flex-shrink-0 relative z-30 print:hidden">
           <div className="flex items-center gap-6">
             <h1 className="text-xl font-bold text-slate-900 tracking-tight">
               {currentTab === 'dashboard'
@@ -1159,7 +1159,7 @@ export default function App() {
           </div>
         </header>
 
-        <main className="flex-1 p-8 overflow-auto relative z-10">
+        <main className="app-main flex-1 p-8 overflow-auto relative z-10 print:block print:p-0 print:overflow-visible print:static">
         <AnimatePresence mode="wait">
           {currentTab === 'dashboard' && (
             <motion.div 
@@ -2306,7 +2306,7 @@ export default function App() {
               initial={{ opacity: 0, y: 15 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0 }}
-              className="max-w-7xl mx-auto pb-12"
+              className="print-report-wrapper max-w-7xl mx-auto pb-12 print:max-w-none print:pb-0"
             >
               <ReportView allData={allData} onRefresh={loadFromGoogleSheet} initialMode={reportMode} />
             </motion.div>
@@ -2473,7 +2473,7 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      <footer className="h-16 bg-white border-t border-slate-200 px-10 flex items-center justify-between flex-shrink-0 text-[10px] font-bold text-slate-400 tracking-wider uppercase">
+      <footer className="h-16 bg-white border-t border-slate-200 px-10 flex items-center justify-between flex-shrink-0 text-[10px] font-bold text-slate-400 tracking-wider uppercase print:hidden">
         <div>© 2024 SAMSAT BANGLI · KABUPATEN BANGLI, BALI</div>
         <div className="flex items-center gap-8">
           <span className="flex items-center gap-2"><div className="w-1.5 h-1.5 bg-emerald-500 rounded-full" /> Server Terhubung</span>
