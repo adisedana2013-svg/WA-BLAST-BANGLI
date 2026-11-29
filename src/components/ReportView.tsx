@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { 
   Printer, 
   Download, 
@@ -7,13 +7,16 @@ import {
   FileSpreadsheet, 
   RefreshCw,
   Eye,
-  Database
+  Database,
+  FileText
 } from 'lucide-react';
 import { TaxPayer } from '../types.ts';
+import { MonthlyMonevReport } from './MonthlyMonevReport.tsx';
 
 interface ReportViewProps {
   allData: TaxPayer[];
   onRefresh?: () => void;
+  initialMode?: 'executive' | 'monthly';
 }
 
 // Sample reference data from the user's uploaded spreadsheet image
@@ -46,10 +49,19 @@ const SAMPLE_IMAGE_DATA = {
   ]
 };
 
-export const ReportView: React.FC<ReportViewProps> = ({ allData, onRefresh }) => {
+export const ReportView: React.FC<ReportViewProps> = ({
+  allData,
+  onRefresh,
+  initialMode = 'executive'
+}) => {
+  const [reportMode, setReportMode] = useState<'executive' | 'monthly'>(initialMode);
   // If system has real data, default to live data; if empty, show sample data
   const [useSampleData, setUseSampleData] = useState<boolean>(() => allData.length === 0);
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    setReportMode(initialMode);
+  }, [initialMode]);
 
   // Formatting helpers matching Indonesian Excel output
   const formatNum = (num: number) => new Intl.NumberFormat('id-ID').format(num);
@@ -215,85 +227,144 @@ export const ReportView: React.FC<ReportViewProps> = ({ allData, onRefresh }) =>
   return (
     <div className="space-y-6 print:p-0">
       {/* Control Bar & Mode Selector (Hidden in Print) */}
-      <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4 print:hidden">
-        <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-lg font-bold text-slate-900 tracking-tight flex items-center gap-2">
-              <FileSpreadsheet className="w-5 h-5 text-blue-600" />
-              Laporan Eksekutif Status & Distribusi Pajak
-            </h2>
-          </div>
-          <p className="text-xs text-slate-400 mt-1 font-medium">
-            Format resmi sesuai standar rekapitulasi Samsat Kabupaten Bangli
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
-          {/* Toggle between Live Database and Sample Image Reference */}
-          <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-bold">
-            <button
-              onClick={() => setUseSampleData(false)}
-              className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
-                !useSampleData 
-                  ? 'bg-white text-blue-600 shadow-sm' 
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Database className="w-3.5 h-3.5" />
-              <span>Data Riil ({formatNum(allData.length)})</span>
-            </button>
-            <button
-              onClick={() => setUseSampleData(true)}
-              className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
-                useSampleData 
-                  ? 'bg-white text-blue-600 shadow-sm' 
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Eye className="w-3.5 h-3.5" />
-              <span>Contoh Format (7.275)</span>
-            </button>
+      <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col gap-4 print:hidden">
+        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="text-lg font-bold text-slate-900 tracking-tight flex items-center gap-2">
+                {reportMode === 'monthly' ? (
+                  <FileText className="w-5 h-5 text-blue-600" />
+                ) : (
+                  <FileSpreadsheet className="w-5 h-5 text-blue-600" />
+                )}
+                {reportMode === 'monthly'
+                  ? 'Laporan Bulanan Monitoring & Evaluasi WA Blast'
+                  : 'Laporan Eksekutif Status & Distribusi Pajak'}
+              </h2>
+            </div>
+            <p className="text-xs text-slate-400 mt-1 font-medium">
+              {reportMode === 'monthly'
+                ? 'Dokumen resmi berkop surat lengkap dengan uraian realisasi, tabel, grafik, permasalahan, dan rencana strategi'
+                : 'Format resmi sesuai standar rekapitulasi Samsat Kabupaten Bangli'}
+            </p>
           </div>
 
-          {onRefresh && (
-            <button
-              onClick={onRefresh}
-              className="p-2.5 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl text-slate-600 hover:text-blue-600 transition-all active:scale-95 shadow-sm"
-              title="Perbarui Data dari Pusat"
-            >
-              <RefreshCw className="w-4 h-4" />
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+            {/* Report Format Switcher */}
+            <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => setReportMode('executive')}
+                className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 whitespace-nowrap ${
+                  reportMode === 'executive'
+                    ? 'bg-white text-blue-600 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                <span>Rekap Status</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setReportMode('monthly')}
+                className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 whitespace-nowrap ${
+                  reportMode === 'monthly'
+                    ? 'bg-white text-blue-600 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>Laporan Bulanan (Monev)</span>
+              </button>
+            </div>
 
-          <button
-            onClick={handleCopy}
-            className="flex items-center gap-1.5 px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold transition-all shadow-sm active:scale-95"
-            title="Salin Isi Tabel Laporan"
-          >
-            {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-            <span>{copied ? 'Tersalin!' : 'Salin Tabel'}</span>
-          </button>
+            {/* Toggle between Live Database and Sample Image Reference */}
+            <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => setUseSampleData(false)}
+                className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 whitespace-nowrap ${
+                  !useSampleData 
+                    ? 'bg-white text-blue-600 shadow-sm' 
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Database className="w-3.5 h-3.5" />
+                <span>Data Riil ({formatNum(allData.length)})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setUseSampleData(true)}
+                className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 whitespace-nowrap ${
+                  useSampleData 
+                    ? 'bg-white text-blue-600 shadow-sm' 
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Eye className="w-3.5 h-3.5" />
+                <span>Contoh (7.275)</span>
+              </button>
+            </div>
 
-          <button
-            onClick={handleExportCSV}
-            className="flex items-center gap-1.5 px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold transition-all shadow-sm active:scale-95"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Ekspor CSV</span>
-          </button>
+            {onRefresh && (
+              <button
+                type="button"
+                onClick={onRefresh}
+                className="p-2.5 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl text-slate-600 hover:text-blue-600 transition-all active:scale-95 shadow-sm"
+                title="Perbarui Data dari Pusat"
+              >
+                <RefreshCw className="w-4 h-4" />
+              </button>
+            )}
 
-          <button
-            onClick={handlePrint}
-            className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-blue-600/20 active:scale-95"
-          >
-            <Printer className="w-3.5 h-3.5" />
-            <span>Cetak / PDF</span>
-          </button>
+            {reportMode === 'executive' && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setReportMode('monthly')}
+                  className="flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-sm whitespace-nowrap shrink-0"
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  <span>Buat Laporan Bulanan</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleCopy}
+                  className="flex items-center gap-1.5 px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold transition-all shadow-sm active:scale-95"
+                  title="Salin Isi Tabel Laporan"
+                >
+                  {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copied ? 'Tersalin!' : 'Salin Tabel'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleExportCSV}
+                  className="flex items-center gap-1.5 px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold transition-all shadow-sm active:scale-95"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Ekspor CSV</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handlePrint}
+                  className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-blue-600/20 active:scale-95"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Cetak / PDF</span>
+                </button>
+              </>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* Main Printable Report Canvas (Exact Layout from Image) */}
-      <div className="bg-white rounded-2xl p-6 sm:p-8 border border-slate-200 shadow-sm print:border-none print:shadow-none print:p-0">
+      {reportMode === 'monthly' ? (
+        <MonthlyMonevReport allData={allData} useSampleData={useSampleData} />
+      ) : (
+        <div className="bg-white rounded-2xl p-6 sm:p-8 border border-slate-200 shadow-sm print:border-none print:shadow-none print:p-0">
         
         {/* Top 4 KPI Metric Summary Cards (Exact from Spreadsheet Image) */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 mb-8">
@@ -528,7 +599,8 @@ export const ReportView: React.FC<ReportViewProps> = ({ allData, onRefresh }) =>
 
         </div>
 
-      </div>
+        </div>
+      )}
     </div>
   );
 };

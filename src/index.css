@@ -76,17 +76,27 @@
 }
 
 @media print {
-  nav, header, .sidebar-link, .print\:hidden {
+  nav, header, footer, .sidebar-link, .print\:hidden {
     display: none !important;
   }
-  body, main {
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  html, body, #root, main {
+    height: auto !important;
+    overflow: visible !important;
     background: white !important;
     padding: 0 !important;
     margin: 0 !important;
-    overflow: visible !important;
+  }
+  .print-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
   @page {
-    size: A4;
-    margin: 1cm;
+    size: A4 portrait;
+    margin: 1.2cm 1.4cm;
   }
 }
+

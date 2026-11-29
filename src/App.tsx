@@ -135,6 +135,7 @@ export default function App() {
     }
   });
   const [currentTab, setCurrentTab] = useState<TabType>('dashboard');
+  const [reportMode, setReportMode] = useState<'executive' | 'monthly'>('executive');
   const [blastViewMode, setBlastViewMode] = useState<'grid' | 'table'>('grid');
   const [loading, setLoading] = useState(false);
   const [template, setTemplate] = useState(() => localStorage.getItem(TEMPLATE_KEY) || DEFAULT_TEMPLATE);
@@ -1174,22 +1175,29 @@ export default function App() {
                   <h2 className="text-lg font-bold text-slate-900 tracking-tight">Kendalikan Data Anda</h2>
                   <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-1">Gunakan fitur import/export untuk kecepatan input</p>
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3">
                   <button 
-                    onClick={() => setCurrentTab('laporan')}
-                    className="flex items-center gap-2 px-4 py-2.5 bg-indigo-50 text-indigo-700 border border-indigo-200/80 rounded-xl text-xs font-bold hover:bg-indigo-100 transition-all active:scale-95"
+                    onClick={() => { setReportMode('monthly'); setCurrentTab('laporan'); }}
+                    className="flex items-center gap-2 px-4 py-2.5 bg-emerald-600 text-white rounded-xl text-xs font-bold hover:bg-emerald-700 transition-all shadow-lg shadow-emerald-600/20 active:scale-95 whitespace-nowrap"
+                  >
+                    <FileText className="w-4 h-4" />
+                    <span>Buat Laporan Bulanan</span>
+                  </button>
+                  <button 
+                    onClick={() => { setReportMode('executive'); setCurrentTab('laporan'); }}
+                    className="flex items-center gap-2 px-4 py-2.5 bg-indigo-50 text-indigo-700 border border-indigo-200/80 rounded-xl text-xs font-bold hover:bg-indigo-100 transition-all active:scale-95 whitespace-nowrap"
                   >
                     <FileSpreadsheet className="w-4 h-4 text-indigo-600" />
                     <span>Laporan Resmi</span>
                   </button>
-                  <label className="flex items-center gap-2 px-5 py-2.5 bg-blue-600 text-white rounded-xl text-xs font-bold hover:bg-blue-700 transition-all cursor-pointer shadow-lg shadow-blue-600/20 active:scale-95 group">
+                  <label className="flex items-center gap-2 px-5 py-2.5 bg-blue-600 text-white rounded-xl text-xs font-bold hover:bg-blue-700 transition-all cursor-pointer shadow-lg shadow-blue-600/20 active:scale-95 group whitespace-nowrap">
                     <Upload className="w-4 h-4 group-hover:-translate-y-0.5 transition-transform" />
                     <span>Import JSON</span>
                     <input type="file" accept=".json" onChange={handleImportJSON} className="hidden" />
                   </label>
                   <button 
                     onClick={exportCSV}
-                    className="flex items-center gap-2 px-5 py-2.5 bg-white text-slate-600 border border-slate-200 rounded-xl text-xs font-bold hover:bg-slate-50 transition-all active:scale-95 group"
+                    className="flex items-center gap-2 px-5 py-2.5 bg-white text-slate-600 border border-slate-200 rounded-xl text-xs font-bold hover:bg-slate-50 transition-all active:scale-95 group whitespace-nowrap"
                   >
                     <Download className="w-4 h-4 group-hover:translate-y-0.5 transition-transform" />
                     <span>Ekspor CSV</span>
@@ -2300,7 +2308,7 @@ export default function App() {
               exit={{ opacity: 0 }}
               className="max-w-7xl mx-auto pb-12"
             >
-              <ReportView allData={allData} onRefresh={loadFromGoogleSheet} />
+              <ReportView allData={allData} onRefresh={loadFromGoogleSheet} initialMode={reportMode} />
             </motion.div>
           )}
         </AnimatePresence>
