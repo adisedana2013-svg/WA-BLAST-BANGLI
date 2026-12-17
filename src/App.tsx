@@ -43,6 +43,12 @@ import { motion, AnimatePresence } from 'motion/react';
 import { TaxPayer, TabType, AppBackup, WaDeviceStatus } from './types.ts';
 import { ReportView } from './components/ReportView.tsx';
 import { DeviceView } from './components/DeviceView.tsx';
+import {
+  parseFlexibleDate,
+  getSentDate,
+  isSentInMonth,
+  getAvailableReportYears
+} from './utils/sentStats.ts';
 
 const GOOGLE_SHEET_URL = "https://script.google.com/macros/s/AKfycbxs6dijT3fsPRDZ_CFc9BTuYbo6nvXEsOHozJyIqrCKz169W8Etg67OgxvpPEcU2aZC/exec";
 const STORAGE_KEY = 'samsat_wajib_pajak_data';
@@ -700,34 +706,8 @@ export default function App() {
   };
 
   // --- Helpers for Date & Stats ---
-  const parseSentDate = useCallback((dateStr?: string): Date | null => {
-    if (!dateStr || typeof dateStr !== 'string') return null;
-    const trimmed = dateStr.trim();
-    if (!trimmed) return null;
-
-    const isoDateOnly = trimmed.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
-    if (isoDateOnly) {
-      return new Date(Number(isoDateOnly[1]), Number(isoDateOnly[2]) - 1, Number(isoDateOnly[3]));
-    }
-
-    const dmyMatch = trimmed.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})(?:\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
-    if (dmyMatch) {
-      return new Date(
-        Number(dmyMatch[3]),
-        Number(dmyMatch[2]) - 1,
-        Number(dmyMatch[1]),
-        Number(dmyMatch[4] || 0),
-        Number(dmyMatch[5] || 0),
-        Number(dmyMatch[6] || 0)
-      );
-    }
-
-    const parsed = new Date(trimmed);
-    return isNaN(parsed.getTime()) ? null : parsed;
-  }, []);
-
-  const isSentToday = useCallback((dateStr?: string) => {
-    const d = parseSentDate(dateStr);
+  const isSentToday = useCallback((item: TaxPayer) => {
+    const d = getSentDate(item);
     if (!d) return false;
     const now = new Date();
     return (
@@ -735,13 +715,13 @@ export default function App() {
       d.getMonth() === now.getMonth() &&
       d.getDate() === now.getDate()
     );
-  }, [parseSentDate]);
+  }, []);
 
   const formatSentTime = (dateStr?: string) => {
     if (!dateStr) return 'Hari ini';
     try {
-      const dt = new Date(dateStr);
-      if (isNaN(dt.getTime())) return 'Hari ini';
+      const dt = parseFlexibleDate(dateStr);
+      if (!dt) return 'Hari ini';
       return dt.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WITA';
     } catch {
       return 'Hari ini';
@@ -762,41 +742,26 @@ export default function App() {
     const total = allData.length;
     const sentItems = allData.filter(d => d.status === 'sent');
     const sent = sentItems.length;
-    const sentTodayList = sentItems.filter(d => isSentToday(d.sent_at || d.timestamp));
+    const sentTodayList = sentItems.filter(d => isSentToday(d));
     const sentToday = sentTodayList.length;
 
-    const sentThisMonthList = sentItems.filter(d => {
-      const dt = parseSentDate(d.sent_at || d.timestamp);
-      return dt !== null && dt.getFullYear() === curYear && dt.getMonth() === curMonth;
-    });
+    const sentThisMonthList = sentItems.filter(d => isSentInMonth(d, curYear, curMonth));
     const sentThisMonth = sentThisMonthList.length;
 
-    // Collect years for monthly filter
-    const yearSet = new Set<number>([curYear, curYear - 1, 2024, 2025, 2026]);
-    sentItems.forEach(d => {
-      const dt = parseSentDate(d.sent_at || d.timestamp);
-      if (dt) yearSet.add(dt.getFullYear());
-    });
-    const availableDashYears = Array.from(yearSet).sort((a, b) => b - a);
+    const availableDashYears = getAvailableReportYears(allData);
 
-    // Monthly breakdown for selectedDashYear
-    const monthlyBuckets: TaxPayer[][] = Array.from({ length: 12 }, () => []);
-    sentItems.forEach(d => {
-      const dt = parseSentDate(d.sent_at || d.timestamp);
-      if (dt && dt.getFullYear() === selectedDashYear) {
-        monthlyBuckets[dt.getMonth()].push(d);
-      }
-    });
-
-    const monthlyCountsInYear = monthlyBuckets.map((items, idx) => {
-      const sorted = [...items].sort((a, b) => {
-        const da = parseSentDate(a.sent_at || a.timestamp)?.getTime() || 0;
-        const db = parseSentDate(b.sent_at || b.timestamp)?.getTime() || 0;
-        return db - da;
-      });
+    // Monthly breakdown for selectedDashYear using shared sentStats helper
+    const monthlyCountsInYear = monthNames.map((label, idx) => {
+      const sorted = sentItems
+        .filter(d => isSentInMonth(d, selectedDashYear, idx))
+        .sort((a, b) => {
+          const da = getSentDate(a)?.getTime() || 0;
+          const db = getSentDate(b)?.getTime() || 0;
+          return db - da;
+        });
       return {
         monthIndex: idx,
-        label: monthNames[idx],
+        label,
         shortLabel: shortMonths[idx],
         count: sorted.length,
         items: sorted,
@@ -835,7 +800,7 @@ export default function App() {
       overdue,
       percent
     };
-  }, [allData, isSentToday, parseSentDate, selectedDashYear, selectedDashMonth]);
+  }, [allData, isSentToday, selectedDashYear, selectedDashMonth]);
 
   const filteredTableData = useMemo(() => {
     let data = [...allData];
@@ -1271,7 +1236,13 @@ export default function App() {
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
                   <button 
-                    onClick={() => { setReportMode('monthly'); setCurrentTab('laporan'); }}
+                    onClick={() => {
+                      const n = new Date();
+                      setSelectedDashMonth(n.getMonth());
+                      setSelectedDashYear(n.getFullYear());
+                      setReportMode('monthly');
+                      setCurrentTab('laporan');
+                    }}
                     className="flex items-center gap-2 px-4 py-2.5 bg-emerald-600 text-white rounded-xl text-xs font-bold hover:bg-emerald-700 transition-all shadow-lg shadow-emerald-600/20 active:scale-95 whitespace-nowrap"
                   >
                     <FileText className="w-4 h-4" />
@@ -1514,6 +1485,18 @@ export default function App() {
                       className="px-3 py-1.5 bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-200 rounded-lg text-xs font-bold transition-all whitespace-nowrap"
                     >
                       Bulan Ini
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReportMode('monthly');
+                        setCurrentTab('laporan');
+                      }}
+                      className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      <span>Lihat Laporan {stats.selectedMonthData.label}</span>
                     </button>
                   </div>
                 </div>
@@ -2567,7 +2550,13 @@ export default function App() {
               exit={{ opacity: 0 }}
               className="print-report-wrapper max-w-7xl mx-auto pb-12 print:max-w-none print:pb-0"
             >
-              <ReportView allData={allData} onRefresh={loadFromGoogleSheet} initialMode={reportMode} />
+              <ReportView
+                allData={allData}
+                onRefresh={loadFromGoogleSheet}
+                initialMode={reportMode}
+                initialMonth={selectedDashMonth}
+                initialYear={selectedDashYear}
+              />
             </motion.div>
           )}
         </AnimatePresence>

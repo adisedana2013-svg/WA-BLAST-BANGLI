@@ -11,10 +11,17 @@ import {
   Calendar
 } from 'lucide-react';
 import { TaxPayer } from '../types.ts';
+import {
+  isSentInMonth,
+  isDueInMonth,
+  getAvailableReportYears
+} from '../utils/sentStats.ts';
 
 interface MonthlyMonevReportProps {
   allData: TaxPayer[];
   useSampleData: boolean;
+  initialMonth?: number;
+  initialYear?: number;
 }
 
 interface StrategyItem {
@@ -96,12 +103,30 @@ const DEFAULT_STRATEGIES: StrategyItem[] = [
 
 export const MonthlyMonevReport: React.FC<MonthlyMonevReportProps> = ({
   allData,
-  useSampleData
+  useSampleData,
+  initialMonth,
+  initialYear
 }) => {
   const now = new Date();
-  const [selectedMonth, setSelectedMonth] = useState<string>(String(now.getMonth()));
-  const [selectedYear, setSelectedYear] = useState<string>(String(now.getFullYear()));
-  const [filterScope, setFilterScope] = useState<'all' | 'period'>('all');
+  const [selectedMonth, setSelectedMonth] = useState<string>(() =>
+    String(typeof initialMonth === 'number' ? initialMonth : now.getMonth())
+  );
+  const [selectedYear, setSelectedYear] = useState<string>(() =>
+    String(typeof initialYear === 'number' ? initialYear : now.getFullYear())
+  );
+  const [filterScope, setFilterScope] = useState<'all' | 'period'>('period');
+
+  useEffect(() => {
+    if (typeof initialMonth === 'number') {
+      setSelectedMonth(String(initialMonth));
+    }
+  }, [initialMonth]);
+
+  useEffect(() => {
+    if (typeof initialYear === 'number') {
+      setSelectedYear(String(initialYear));
+    }
+  }, [initialYear]);
 
   // Editable official metadata
   const [showEditor, setShowEditor] = useState(false);
@@ -172,6 +197,10 @@ export const MonthlyMonevReport: React.FC<MonthlyMonevReportProps> = ({
     return 'Lainnya';
   };
 
+  const availableYears = useMemo(() => {
+    return getAvailableReportYears(allData).map(String);
+  }, [allData]);
+
   // Compute Monev statistics from live data or sample data
   const monevStats = useMemo(() => {
     if (useSampleData) {
@@ -196,6 +225,7 @@ export const MonthlyMonevReport: React.FC<MonthlyMonevReportProps> = ({
         total,
         sent,
         pending,
+        sentInPeriodCount: sent,
         successRate,
         pendingRate,
         dueSoonCount,
@@ -205,20 +235,27 @@ export const MonthlyMonevReport: React.FC<MonthlyMonevReportProps> = ({
       };
     }
 
-    let dataset = [...allData];
+    const monthNum = parseInt(selectedMonth, 10);
+    const yearNum = parseInt(selectedYear, 10);
+
+    const sentInPeriodItems = allData.filter(item => isSentInMonth(item, yearNum, monthNum));
+    const sentInPeriodCount = sentInPeriodItems.length;
+
+    let dataset: TaxPayer[];
     if (filterScope === 'period') {
-      const targetMonth = String(parseInt(selectedMonth, 10) + 1).padStart(2, '0');
-      dataset = dataset.filter(item => {
-        if (!item.jatuh_tempo) return false;
-        return (
-          item.jatuh_tempo.startsWith(`${selectedYear}-${targetMonth}`) ||
-          (item.sent_at && item.sent_at.startsWith(`${selectedYear}-${targetMonth}`))
-        );
-      });
+      const pendingInPeriodItems = allData.filter(
+        item => item.status !== 'sent' && isDueInMonth(item, yearNum, monthNum)
+      );
+      dataset = [...sentInPeriodItems, ...pendingInPeriodItems];
+    } else {
+      dataset = [...allData];
     }
 
     const total = dataset.length;
-    const sent = dataset.filter(d => d.status === 'sent').length;
+    const sent =
+      filterScope === 'period'
+        ? sentInPeriodCount
+        : dataset.filter(d => d.status === 'sent').length;
     const pending = total - sent;
     const successRate = total > 0 ? (sent / total) * 100 : 0;
     const pendingRate = total > 0 ? (pending / total) * 100 : 0;
@@ -262,6 +299,7 @@ export const MonthlyMonevReport: React.FC<MonthlyMonevReportProps> = ({
       total,
       sent,
       pending,
+      sentInPeriodCount,
       successRate,
       pendingRate,
       dueSoonCount,
@@ -386,7 +424,7 @@ export const MonthlyMonevReport: React.FC<MonthlyMonevReportProps> = ({
   // Evaluation narrative dynamically reflects actual numbers
   const realizationSummaryText = useMemo(() => {
     if (monevStats.total === 0) {
-      return `Pada periode ${periodLabel}, belum terdapat data target Wajib Pajak yang tercatat pada cakupan filter yang dipilih. Silakan pilih cakupan "Semua Data Basis Aktif" atau sinkronkan basis data terlebih dahulu untuk menghasilkan analisis realisasi.`;
+      return `Pada periode ${periodLabel}, belum terdapat data target atau pesan terkirim yang tercatat pada cakupan periode ini. Silakan pilih cakupan "Seluruh Basis Data" atau lakukan pengiriman WA Blast terlebih dahulu untuk menghasilkan analisis realisasi.`;
     }
     const rate = monevStats.successRate;
     const performanceClause =
@@ -396,8 +434,13 @@ export const MonthlyMonevReport: React.FC<MonthlyMonevReportProps> = ({
         ? 'menunjukkan progres penyampaian informasi yang cukup baik, namun masih memerlukan percepatan pada sisa antrian'
         : 'masih berada pada tahap awal distribusi sehingga perlu optimalisasi pengiriman terjadwal pada minggu berjalan';
 
-    return `Berdasarkan hasil rekapitulasi sistem WA Blast UPTD. Pelayanan Pajak dan Retribusi Daerah Provinsi Bali di Kabupaten Bangli pada periode ${periodLabel}, dari total target sebanyak ${formatNum(monevStats.total)} unit kendaraan Wajib Pajak, telah berhasil dikirimkan notifikasi pengingat sebanyak ${formatNum(monevStats.sent)} unit (${formatPct(monevStats.successRate)}) dan masih terdapat ${formatNum(monevStats.pending)} unit (${formatPct(monevStats.pendingRate)}) dalam status antrian (pending). Capaian tersebut ${performanceClause}. Selain itu, teridentifikasi sebanyak ${formatNum(monevStats.dueSoonCount)} unit kendaraan berada pada kategori mendekati jatuh tempo (≤ 7 hari) dan ${formatNum(monevStats.overdueCount)} unit kendaraan tercatat telah melewati tanggal jatuh tempo (tunggakan) yang menjadi prioritas utama penjangkauan komunikasi persuasif.`;
-  }, [monevStats, periodLabel]);
+    const scopeNote =
+      !useSampleData && filterScope === 'all'
+        ? ` (dengan capaian pengiriman khusus pada bulan ${periodLabel} sebanyak ${formatNum(monevStats.sentInPeriodCount)} unit)`
+        : '';
+
+    return `Berdasarkan hasil rekapitulasi sistem WA Blast UPTD. Pelayanan Pajak dan Retribusi Daerah Provinsi Bali di Kabupaten Bangli pada periode ${periodLabel}, dari total target sebanyak ${formatNum(monevStats.total)} unit kendaraan Wajib Pajak, telah berhasil dikirimkan notifikasi pengingat sebanyak ${formatNum(monevStats.sent)} unit (${formatPct(monevStats.successRate)})${scopeNote} dan masih terdapat ${formatNum(monevStats.pending)} unit (${formatPct(monevStats.pendingRate)}) dalam status antrian (pending). Capaian tersebut ${performanceClause}. Selain itu, teridentifikasi sebanyak ${formatNum(monevStats.dueSoonCount)} unit kendaraan berada pada kategori mendekati jatuh tempo (≤ 7 hari) dan ${formatNum(monevStats.overdueCount)} unit kendaraan tercatat telah melewati tanggal jatuh tempo (tunggakan) yang menjadi prioritas utama penjangkauan komunikasi persuasif.`;
+  }, [monevStats, periodLabel, filterScope, useSampleData]);
 
   const isWideChart = monevStats.breakdown.length > 9;
 
@@ -490,13 +533,17 @@ export const MonthlyMonevReport: React.FC<MonthlyMonevReportProps> = ({
 
             <div className="bg-emerald-50/70 border border-emerald-300 rounded-lg p-3.5 text-center">
               <p className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider">
-                Realisasi Terkirim
+                {filterScope === 'period' && !useSampleData
+                  ? `Terkirim (${periodLabel})`
+                  : 'Realisasi Terkirim'}
               </p>
               <p className="text-2xl font-extrabold text-emerald-700 font-mono tabular-nums mt-1">
                 {formatNum(monevStats.sent)}
               </p>
               <p className="text-[10px] text-emerald-700 font-semibold mt-0.5">
-                {formatPct(monevStats.successRate)} dari target
+                {filterScope === 'all' && !useSampleData
+                  ? `${formatPct(monevStats.successRate)} · Bln ini: ${formatNum(monevStats.sentInPeriodCount)}`
+                  : `${formatPct(monevStats.successRate)} dari target`}
               </p>
             </div>
 
@@ -1085,7 +1132,7 @@ export const MonthlyMonevReport: React.FC<MonthlyMonevReportProps> = ({
               onChange={e => setSelectedYear(e.target.value)}
               className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-700 outline-none focus:border-blue-600 font-mono"
             >
-              {['2024', '2025', '2026', '2027'].map(y => (
+              {availableYears.map(y => (
                 <option key={y} value={y}>
                   {y}
                 </option>
@@ -1096,17 +1143,6 @@ export const MonthlyMonevReport: React.FC<MonthlyMonevReportProps> = ({
               <div className="flex items-center bg-slate-100 p-1 rounded-lg border border-slate-200 text-xs font-semibold">
                 <button
                   type="button"
-                  onClick={() => setFilterScope('all')}
-                  className={`px-3 py-1 rounded-md transition-colors whitespace-nowrap ${
-                    filterScope === 'all'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Seluruh Basis Data
-                </button>
-                <button
-                  type="button"
                   onClick={() => setFilterScope('period')}
                   className={`px-3 py-1 rounded-md transition-colors whitespace-nowrap ${
                     filterScope === 'period'
@@ -1115,6 +1151,17 @@ export const MonthlyMonevReport: React.FC<MonthlyMonevReportProps> = ({
                   }`}
                 >
                   Khusus {periodLabel}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFilterScope('all')}
+                  className={`px-3 py-1 rounded-md transition-colors whitespace-nowrap ${
+                    filterScope === 'all'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Seluruh Basis Data
                 </button>
               </div>
             )}
