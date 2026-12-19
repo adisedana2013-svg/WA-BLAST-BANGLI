@@ -11,10 +11,17 @@ import {
   Calendar
 } from 'lucide-react';
 import { TaxPayer } from '../types.ts';
+import {
+  isSentInMonth,
+  isDueInMonth,
+  getAvailableReportYears
+} from '../utils/sentStats.ts';
 
 interface MonthlyMonevReportProps {
   allData: TaxPayer[];
   useSampleData: boolean;
+  initialMonth?: number;
+  initialYear?: number;
 }
 
 interface StrategyItem {
@@ -96,12 +103,30 @@ const DEFAULT_STRATEGIES: StrategyItem[] = [
 
 export const MonthlyMonevReport: React.FC<MonthlyMonevReportProps> = ({
   allData,
-  useSampleData
+  useSampleData,
+  initialMonth,
+  initialYear
 }) => {
   const now = new Date();
-  const [selectedMonth, setSelectedMonth] = useState<string>(String(now.getMonth()));
-  const [selectedYear, setSelectedYear] = useState<string>(String(now.getFullYear()));
-  const [filterScope, setFilterScope] = useState<'all' | 'period'>('all');
+  const [selectedMonth, setSelectedMonth] = useState<string>(() =>
+    String(typeof initialMonth === 'number' ? initialMonth : now.getMonth())
+  );
+  const [selectedYear, setSelectedYear] = useState<string>(() =>
+    String(typeof initialYear === 'number' ? initialYear : now.getFullYear())
+  );
+  const [filterScope, setFilterScope] = useState<'all' | 'period'>('period');
+
+  useEffect(() => {
+    if (typeof initialMonth === 'number') {
+      setSelectedMonth(String(initialMonth));
+    }
+  }, [initialMonth]);
+
+  useEffect(() => {
+    if (typeof initialYear === 'number') {
+      setSelectedYear(String(initialYear));
+    }
+  }, [initialYear]);
 
   // Editable official metadata
   const [showEditor, setShowEditor] = useState(false);
@@ -172,6 +197,10 @@ export const MonthlyMonevReport: React.FC<MonthlyMonevReportProps> = ({
     return 'Lainnya';
   };
 
+  const availableYears = useMemo(() => {
+    return getAvailableReportYears(allData).map(String);
+  }, [allData]);
+
   // Compute Monev statistics from live data or sample data
   const monevStats = useMemo(() => {
     if (useSampleData) {
@@ -196,6 +225,7 @@ export const MonthlyMonevReport: React.FC<MonthlyMonevReportProps> = ({
         total,
         sent,
         pending,
+        sentInPeriodCount: sent,
         successRate,
         pendingRate,
         dueSoonCount,
@@ -205,20 +235,27 @@ export const MonthlyMonevReport: React.FC<MonthlyMonevReportProps> = ({
       };
     }
 
-    let dataset = [...allData];
+    const monthNum = parseInt(selectedMonth, 10);
+    const yearNum = parseInt(selectedYear, 10);
+
+    const sentInPeriodItems = allData.filter(item => isSentInMonth(item, yearNum, monthNum));
+    const sentInPeriodCount = sentInPeriodItems.length;
+
+    let dataset: TaxPayer[];
     if (filterScope === 'period') {
-      const targetMonth = String(parseInt(selectedMonth, 10) + 1).padStart(2, '0');
-      dataset = dataset.filter(item => {
-        if (!item.jatuh_tempo) return false;
-        return (
-          item.jatuh_tempo.startsWith(`${selectedYear}-${targetMonth}`) ||
-          (item.sent_at && item.sent_at.startsWith(`${selectedYear}-${targetMonth}`))
-        );
-      });
+      const pendingInPeriodItems = allData.filter(
+        item => item.status !== 'sent' && isDueInMonth(item, yearNum, monthNum)
+      );
+      dataset = [...sentInPeriodItems, ...pendingInPeriodItems];
+    } else {
+      dataset = [...allData];
     }
 
     const total = dataset.length;
-    const sent = dataset.filter(d => d.status === 'sent').length;
+    const sent =
+      filterScope === 'period'
+        ? sentInPeriodCount
+        : dataset.filter(d => d.status === 'sent').length;
     const pending = total - sent;
     const successRate = total > 0 ? (sent / total) * 100 : 0;
     const pendingRate = total > 0 ? (pending / total) * 100 : 0;
@@ -262,6 +299,7 @@ export const MonthlyMonevReport: React.FC<MonthlyMonevReportProps> = ({
       total,
       sent,
       pending,
+      sentInPeriodCount,
       successRate,
       pendingRate,
       dueSoonCount,
@@ -1085,7 +1123,7 @@ export const MonthlyMonevReport: React.FC<MonthlyMonevReportProps> = ({
               onChange={e => setSelectedYear(e.target.value)}
               className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-700 outline-none focus:border-blue-600 font-mono"
             >
-              {['2024', '2025', '2026', '2027'].map(y => (
+              {availableYears.map(y => (
                 <option key={y} value={y}>
                   {y}
                 </option>

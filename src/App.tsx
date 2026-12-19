@@ -43,11 +43,52 @@ import { motion, AnimatePresence } from 'motion/react';
 import { TaxPayer, TabType, AppBackup, WaDeviceStatus } from './types.ts';
 import { ReportView } from './components/ReportView.tsx';
 import { DeviceView } from './components/DeviceView.tsx';
+import {
+  parseFlexibleDate,
+  isSentStatusValue,
+  sanitizeSentAt,
+  getSentDate,
+  isSentInMonth,
+  getAvailableReportYears
+} from './utils/sentStats.ts';
 
 const GOOGLE_SHEET_URL = "https://script.google.com/macros/s/AKfycbxs6dijT3fsPRDZ_CFc9BTuYbo6nvXEsOHozJyIqrCKz169W8Etg67OgxvpPEcU2aZC/exec";
 const STORAGE_KEY = 'samsat_wajib_pajak_data';
+const REAL_SENT_LOGS_KEY = 'samsat_real_sent_logs';
+const SENT_CLEANUP_FLAG_KEY = 'samsat_sent_at_cleaned_v1';
 const TEMPLATE_KEY = 'samsat_template_pesan';
 const DEFAULT_TEMPLATE = 'Yth. Bapak/Ibu [Nama], kami informasikan bahwa pajak kendaraan dengan No. Pol [Nopol] akan jatuh tempo pada [Tanggal]. Mohon segera melakukan pembayaran di Samsat Bangli. Terima kasih.';
+
+const loadRealSentLogs = (): Record<string, string> => {
+  try {
+    const raw = localStorage.getItem(REAL_SENT_LOGS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return {};
+    const cleaned: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      const valid = sanitizeSentAt(v);
+      if (k && valid) cleaned[k.toUpperCase().trim()] = valid;
+    }
+    return cleaned;
+  } catch {
+    return {};
+  }
+};
+
+const recordRealSentLogs = (nopols: string[], isoDate: string) => {
+  if (!nopols.length || !sanitizeSentAt(isoDate)) return;
+  try {
+    const logs = loadRealSentLogs();
+    nopols.forEach(n => {
+      const key = String(n || '').toUpperCase().trim();
+      if (key) logs[key] = isoDate;
+    });
+    localStorage.setItem(REAL_SENT_LOGS_KEY, JSON.stringify(logs));
+  } catch {
+    // Ignore storage quota errors
+  }
+};
 
 const INITIAL_DATA: TaxPayer[] = [
   {
@@ -57,7 +98,7 @@ const INITIAL_DATA: TaxPayer[] = [
     no_wa: '6281234567801',
     status: 'sent',
     sent_at: '2025-10-24T09:30:00.000Z',
-    timestamp: '2025-10-24T09:30:00.000Z'
+    timestamp: '2025-10-20T08:00:00.000Z'
   },
   {
     nopol: 'DK 6723 PB',
@@ -66,7 +107,7 @@ const INITIAL_DATA: TaxPayer[] = [
     no_wa: '6281234567802',
     status: 'sent',
     sent_at: '2025-10-28T14:15:00.000Z',
-    timestamp: '2025-10-28T14:15:00.000Z'
+    timestamp: '2025-10-20T08:00:00.000Z'
   },
   {
     nopol: 'DK 8901 PC',
@@ -84,7 +125,7 @@ const INITIAL_DATA: TaxPayer[] = [
     no_wa: '6281234567804',
     status: 'sent',
     sent_at: '2025-10-29T10:45:00.000Z',
-    timestamp: '2025-10-29T10:45:00.000Z'
+    timestamp: '2025-10-20T08:00:00.000Z'
   },
   {
     nopol: 'DK 5678 PE',
@@ -102,9 +143,13 @@ const INITIAL_DATA: TaxPayer[] = [
     no_wa: '6281234567806',
     status: 'sent',
     sent_at: '2025-10-30T08:05:00.000Z',
-    timestamp: '2025-10-30T08:05:00.000Z'
+    timestamp: '2025-10-20T08:00:00.000Z'
   }
 ];
+
+const INITIAL_SAMPLE_SENT_AT = new Set(
+  INITIAL_DATA.filter(d => d.sent_at).map(d => `${d.nopol}|${d.sent_at}`)
+);
 
 export default function App() {
   // --- States ---
@@ -119,15 +164,41 @@ export default function App() {
     try {
       const parsed = JSON.parse(saved);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed.map((item: any) => {
-          if (item.status === 'sent' && !item.sent_at) {
-            return {
-              ...item,
-              sent_at: item.timestamp || new Date().toISOString()
-            };
+        const needsCleanup = localStorage.getItem(SENT_CLEANUP_FLAG_KEY) !== 'true';
+        const realLogs = loadRealSentLogs();
+        const cleanedList = parsed.map((item: any) => {
+          const nopol = String(item.nopol || '').toUpperCase().trim();
+          let cleanSentAt = sanitizeSentAt(item.sent_at ?? item.tanggal_wa ?? item.tgl_kirim ?? item.waktu_kirim);
+
+          if (needsCleanup && cleanSentAt) {
+            const isSample = INITIAL_SAMPLE_SENT_AT.has(`${nopol}|${cleanSentAt}`);
+            const isRecordedReal = Boolean(realLogs[nopol]);
+            if (!isSample && !isRecordedReal && item.timestamp) {
+              const sDt = parseFlexibleDate(cleanSentAt);
+              const tDt = parseFlexibleDate(String(item.timestamp));
+              if (sDt && tDt && Math.abs(sDt.getTime() - tDt.getTime()) < 5000) {
+                cleanSentAt = '';
+              }
+            }
           }
-          return item;
+
+          const recordedSentAt = realLogs[nopol] || '';
+          const isSent =
+            isSentStatusValue(item.status) ||
+            Boolean(cleanSentAt) ||
+            Boolean(recordedSentAt);
+
+          return {
+            ...item,
+            nopol,
+            status: isSent ? ('sent' as const) : ('pending' as const),
+            sent_at: isSent ? (cleanSentAt || recordedSentAt || '') : ''
+          };
         });
+        if (needsCleanup) {
+          localStorage.setItem(SENT_CLEANUP_FLAG_KEY, 'true');
+        }
+        return cleanedList;
       }
       return INITIAL_DATA;
     } catch {
@@ -167,6 +238,8 @@ export default function App() {
   const [blastFilterMonth, setBlastFilterMonth] = useState('all');
   const [blastFilterStatus, setBlastFilterStatus] = useState('all');
   const [blastFilterSearch, setBlastFilterSearch] = useState('');
+  const [selectedDashYear, setSelectedDashYear] = useState<number>(() => new Date().getFullYear());
+  const [selectedDashMonth, setSelectedDashMonth] = useState<number>(() => new Date().getMonth());
 
   // --- Effects ---
   useEffect(() => {
@@ -296,12 +369,12 @@ export default function App() {
     return date.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
   };
 
-  const formatSentDateTimeFull = (sentAt?: string, fallbackTimestamp?: string) => {
-    const target = sentAt || fallbackTimestamp;
-    if (!target) return 'Waktu tidak tercatat';
+  const formatSentDateTimeFull = (sentAt?: string, _fallbackTimestamp?: string) => {
+    const cleanSentAt = sanitizeSentAt(sentAt);
+    if (!cleanSentAt) return 'Tanggal kirim tidak tercatat';
     try {
-      const dt = new Date(target);
-      if (isNaN(dt.getTime())) return target;
+      const dt = parseFlexibleDate(cleanSentAt);
+      if (!dt) return cleanSentAt;
       const tgl = dt.toLocaleDateString('id-ID', {
         day: 'numeric',
         month: 'long',
@@ -313,23 +386,23 @@ export default function App() {
       });
       return `${tgl} pk ${jam} WITA`;
     } catch {
-      return target;
+      return cleanSentAt;
     }
   };
 
-  const formatSentDateOnly = (sentAt?: string, fallbackTimestamp?: string) => {
-    const target = sentAt || fallbackTimestamp;
-    if (!target) return '-';
+  const formatSentDateOnly = (sentAt?: string, _fallbackTimestamp?: string) => {
+    const cleanSentAt = sanitizeSentAt(sentAt);
+    if (!cleanSentAt) return '-';
     try {
-      const dt = new Date(target);
-      if (isNaN(dt.getTime())) return target;
+      const dt = parseFlexibleDate(cleanSentAt);
+      if (!dt) return cleanSentAt;
       return dt.toLocaleDateString('id-ID', {
         day: 'numeric',
         month: 'long',
         year: 'numeric'
       });
     } catch {
-      return target;
+      return cleanSentAt;
     }
   };
 
@@ -405,6 +478,7 @@ export default function App() {
 
   const normalizeData = (data: any[]): TaxPayer[] => {
     if (!Array.isArray(data)) return [];
+    const realLogs = loadRealSentLogs();
     return data.map(item => {
       // Handle data from Google Sheet or manual input
       let nopol = String(item.nopol || '').toUpperCase().trim();
@@ -436,11 +510,24 @@ export default function App() {
         }
       }
 
-      const isSent = item.status === 'sent' || item.status === 'terkirim' || Boolean(item.sent_at);
-      let sent_at = item.sent_at || '';
-      if (isSent && !sent_at) {
-        sent_at = item.timestamp || new Date().toISOString();
+      let cleanSentAt = sanitizeSentAt(item.sent_at ?? item.tanggal_wa ?? item.tgl_kirim ?? item.waktu_kirim);
+
+      // Guard against legacy syncs that copied row timestamp directly into sent_at
+      if (cleanSentAt && item.timestamp && !realLogs[nopol] && !INITIAL_SAMPLE_SENT_AT.has(`${nopol}|${cleanSentAt}`)) {
+        const sDt = parseFlexibleDate(cleanSentAt);
+        const tDt = parseFlexibleDate(String(item.timestamp));
+        if (sDt && tDt && Math.abs(sDt.getTime() - tDt.getTime()) < 5000) {
+          cleanSentAt = '';
+        }
       }
+
+      const recordedSentAt = realLogs[nopol] || '';
+      const isSent =
+        isSentStatusValue(item.status) ||
+        Boolean(cleanSentAt) ||
+        Boolean(recordedSentAt);
+
+      const finalSentAt = isSent ? (cleanSentAt || recordedSentAt || '') : '';
 
       return {
         nopol,
@@ -448,7 +535,7 @@ export default function App() {
         jatuh_tempo: jatutempo,
         no_wa: formatWA(String(item.no_wa || '')),
         status: isSent ? ('sent' as const) : ('pending' as const),
-        sent_at: isSent ? sent_at : '',
+        sent_at: finalSentAt,
         timestamp: item.timestamp || new Date().toISOString()
       };
     }).filter(d => d.nopol && d.nama); // Filter out empty entries
@@ -568,7 +655,9 @@ export default function App() {
       const url = `https://wa.me/${item.no_wa}?text=${encodeURIComponent(msg)}`;
       window.open(url, '_blank');
 
-      const updated = { ...item, status: 'sent' as const, sent_at: new Date().toISOString() };
+      const nowIso = new Date().toISOString();
+      const updated = { ...item, status: 'sent' as const, sent_at: nowIso };
+      recordRealSentLogs([item.nopol], nowIso);
       setAllData(prev => prev.map(d => d.nopol === item.nopol ? updated : d));
       syncToGoogleSheet(allData.map(d => d.nopol === item.nopol ? updated : d));
       showToast('📱 Membuka WhatsApp Web...');
@@ -587,7 +676,9 @@ export default function App() {
         });
         const data = await res.json();
         if (data.success) {
-          const updated = { ...item, status: 'sent' as const, sent_at: new Date().toISOString() };
+          const nowIso = new Date().toISOString();
+          const updated = { ...item, status: 'sent' as const, sent_at: nowIso };
+          recordRealSentLogs([item.nopol], nowIso);
           setAllData(prev => prev.map(d => d.nopol === item.nopol ? updated : d));
           syncToGoogleSheet(allData.map(d => d.nopol === item.nopol ? updated : d));
           showToast(`✅ Pesan berhasil dikirim ke ${item.nama}!`);
@@ -607,7 +698,9 @@ export default function App() {
         });
         const data = await res.json();
         if (data.success) {
-          const updated = { ...item, status: 'sent' as const, sent_at: new Date().toISOString() };
+          const nowIso = new Date().toISOString();
+          const updated = { ...item, status: 'sent' as const, sent_at: nowIso };
+          recordRealSentLogs([item.nopol], nowIso);
           setAllData(prev => prev.map(d => d.nopol === item.nopol ? updated : d));
           syncToGoogleSheet(allData.map(d => d.nopol === item.nopol ? updated : d));
           showToast(`✅ Pesan berhasil dikirim ke ${item.nama}!`);
@@ -635,6 +728,7 @@ export default function App() {
       });
 
       const now = new Date().toISOString();
+      recordRealSentLogs(list.map(l => l.nopol), now);
       const newData = allData.map(d => {
         if (list.some(l => l.nopol === d.nopol)) {
           return { ...d, status: 'sent' as const, sent_at: now };
@@ -673,6 +767,7 @@ export default function App() {
           if (resData.success) {
             sentCount++;
             const now = new Date().toISOString();
+            recordRealSentLogs([item.nopol], now);
             updatedData = updatedData.map(d => d.nopol === item.nopol ? { ...d, status: 'sent' as const, sent_at: now } : d);
             setAllData(updatedData);
             setBlastProgress(prev => prev ? { ...prev, sent: sentCount } : null);
@@ -698,22 +793,10 @@ export default function App() {
   };
 
   // --- Helpers for Date & Stats ---
-  const isSentToday = useCallback((dateStr?: string) => {
-    if (!dateStr || typeof dateStr !== 'string') return false;
-    const trimmed = dateStr.trim();
-    if (!trimmed) return false;
-
+  const isSentToday = useCallback((item: TaxPayer) => {
+    const d = getSentDate(item);
+    if (!d) return false;
     const now = new Date();
-    const todayISO = now.toISOString().split('T')[0];
-    const pad = (n: number) => String(n).padStart(2, '0');
-    const todayLocal = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-
-    if (trimmed.startsWith(todayISO) || trimmed.startsWith(todayLocal)) {
-      return true;
-    }
-
-    const d = new Date(trimmed);
-    if (isNaN(d.getTime())) return false;
     return (
       d.getFullYear() === now.getFullYear() &&
       d.getMonth() === now.getMonth() &&
@@ -724,8 +807,8 @@ export default function App() {
   const formatSentTime = (dateStr?: string) => {
     if (!dateStr) return 'Hari ini';
     try {
-      const dt = new Date(dateStr);
-      if (isNaN(dt.getTime())) return 'Hari ini';
+      const dt = parseFlexibleDate(dateStr);
+      if (!dt) return 'Hari ini';
       return dt.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WITA';
     } catch {
       return 'Hari ini';
@@ -734,10 +817,51 @@ export default function App() {
 
   // --- Computed Data ---
   const stats = useMemo(() => {
+    const now = new Date();
+    const curYear = now.getFullYear();
+    const curMonth = now.getMonth();
+    const monthNames = [
+      'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+      'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+    ];
+    const shortMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+
     const total = allData.length;
-    const sent = allData.filter(d => d.status === 'sent').length;
-    const sentTodayList = allData.filter(d => d.status === 'sent' && isSentToday(d.sent_at));
+    const sentItems = allData.filter(d => d.status === 'sent');
+    const sent = sentItems.length;
+    const sentWithDate = sentItems.filter(d => getSentDate(d) !== null).length;
+    const sentWithoutDate = sent - sentWithDate;
+    const sentTodayList = sentItems.filter(d => isSentToday(d));
     const sentToday = sentTodayList.length;
+
+    const sentThisMonthList = sentItems.filter(d => isSentInMonth(d, curYear, curMonth));
+    const sentThisMonth = sentThisMonthList.length;
+
+    const availableDashYears = getAvailableReportYears(allData);
+
+    // Monthly breakdown for selectedDashYear using shared sentStats helper
+    const monthlyCountsInYear = monthNames.map((label, idx) => {
+      const sorted = sentItems
+        .filter(d => isSentInMonth(d, selectedDashYear, idx))
+        .sort((a, b) => {
+          const da = getSentDate(a)?.getTime() || 0;
+          const db = getSentDate(b)?.getTime() || 0;
+          return db - da;
+        });
+      return {
+        monthIndex: idx,
+        label,
+        shortLabel: shortMonths[idx],
+        count: sorted.length,
+        items: sorted,
+        isCurrentMonth: selectedDashYear === curYear && idx === curMonth
+      };
+    });
+
+    const yearSentTotal = monthlyCountsInYear.reduce((acc, m) => acc + m.count, 0);
+    const maxMonthlyInYear = Math.max(1, ...monthlyCountsInYear.map(m => m.count));
+    const selectedMonthData = monthlyCountsInYear[selectedDashMonth] || monthlyCountsInYear[0];
+
     const pending = total - sent;
     const dueSoon = allData.filter(d => {
       const dd = daysUntil(d.jatuh_tempo);
@@ -745,8 +869,29 @@ export default function App() {
     });
     const overdue = allData.filter(d => daysUntil(d.jatuh_tempo) < 0);
     const percent = total > 0 ? Math.round((sent / total) * 100) : 0;
-    return { total, sent, sentToday, sentTodayList, pending, dueSoon, overdue, percent };
-  }, [allData, isSentToday]);
+
+    return {
+      total,
+      sent,
+      sentWithDate,
+      sentWithoutDate,
+      sentToday,
+      sentTodayList,
+      sentThisMonth,
+      sentThisMonthList,
+      currentMonthLabel: `${monthNames[curMonth]} ${curYear}`,
+      currentMonthShort: `${shortMonths[curMonth]} ${curYear}`,
+      availableDashYears,
+      monthlyCountsInYear,
+      yearSentTotal,
+      maxMonthlyInYear,
+      selectedMonthData,
+      pending,
+      dueSoon,
+      overdue,
+      percent
+    };
+  }, [allData, isSentToday, selectedDashYear, selectedDashMonth]);
 
   const filteredTableData = useMemo(() => {
     let data = [...allData];
@@ -1135,9 +1280,14 @@ export default function App() {
               <span>{allData.length} Wajib Pajak</span>
             </div>
 
-            <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 bg-indigo-50/80 rounded-lg border border-indigo-100 text-xs font-semibold text-indigo-700">
+            <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 bg-indigo-50/80 rounded-lg border border-indigo-100 text-xs font-semibold text-indigo-700 whitespace-nowrap">
               <Send className="w-3.5 h-3.5 text-indigo-600" />
-              <span>{stats.sentToday} Terkirim Hari Ini</span>
+              <span className="tabular-nums">{stats.sentToday} Hari Ini</span>
+            </div>
+
+            <div className="hidden md:flex items-center gap-2 px-3 py-1.5 bg-teal-50/80 rounded-lg border border-teal-100 text-xs font-semibold text-teal-700 whitespace-nowrap">
+              <Calendar className="w-3.5 h-3.5 text-teal-600" />
+              <span className="tabular-nums">{stats.sentThisMonth} Bulan Ini</span>
             </div>
             
             <button 
@@ -1206,24 +1356,36 @@ export default function App() {
               </div>
 
               {/* Stats Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
                 {[
-                  { label: 'Total Wajib Pajak', val: stats.total, color: 'text-blue-600', icon: Database, bg: 'bg-blue-50 text-blue-600', badge: 'Basis Data' },
-                  { label: 'Pesan Terkirim Hari Ini', val: stats.sentToday, color: 'text-indigo-600', icon: Send, bg: 'bg-indigo-50 text-indigo-600', badge: 'Hari Ini' },
-                  { label: 'Total Terkirim', val: stats.sent, color: 'text-emerald-600', icon: CheckCircle, bg: 'bg-emerald-50 text-emerald-600', badge: `${stats.percent}%` },
-                  { label: 'Menunggu Antrian', val: stats.pending, color: 'text-amber-600', icon: Clock, bg: 'bg-amber-50 text-amber-600', badge: 'Antrian' },
-                  { label: 'Hampir Jatuh Tempo', val: stats.dueSoon.length, color: 'text-rose-600', icon: AlertCircle, bg: 'bg-rose-50 text-rose-600', badge: '≤ 7 Hari' },
+                  { label: 'Total Wajib Pajak', val: stats.total, color: 'text-blue-600', icon: Database, bg: 'bg-blue-50 text-blue-600', badge: 'Basis Data', sub: '' },
+                  { label: 'Terkirim Hari Ini', val: stats.sentToday, color: 'text-indigo-600', icon: Send, bg: 'bg-indigo-50 text-indigo-600', badge: 'Hari Ini', sub: '' },
+                  { label: 'Terkirim Bulan Ini', val: stats.sentThisMonth, color: 'text-teal-600', icon: Calendar, bg: 'bg-teal-50 text-teal-600', badge: stats.currentMonthShort, sub: '' },
+                  {
+                    label: 'Total Terkirim',
+                    val: stats.sent,
+                    color: 'text-emerald-600',
+                    icon: CheckCircle,
+                    bg: 'bg-emerald-50 text-emerald-600',
+                    badge: `${stats.percent}%`,
+                    sub: stats.sentWithoutDate > 0 ? `${stats.sentWithDate} bertanggal · ${stats.sentWithoutDate} lama` : ''
+                  },
+                  { label: 'Menunggu Antrian', val: stats.pending, color: 'text-amber-600', icon: Clock, bg: 'bg-amber-50 text-amber-600', badge: 'Antrian', sub: '' },
+                  { label: 'Hampir Jatuh Tempo', val: stats.dueSoon.length, color: 'text-rose-600', icon: AlertCircle, bg: 'bg-rose-50 text-rose-600', badge: '≤ 7 Hari', sub: '' },
                 ].map((s, i) => (
-                  <div key={i} className="elegant-card p-6 flex flex-col justify-between hover:border-slate-300 transition-all">
-                    <div className="flex items-center justify-between mb-4">
-                      <div className={`w-12 h-12 rounded-lg flex items-center justify-center ${s.bg}`}>
-                         <s.icon className="w-6 h-6" />
+                  <div key={i} className="elegant-card p-5 flex flex-col justify-between hover:border-slate-300 transition-all">
+                    <div className="flex items-center justify-between mb-4 gap-2">
+                      <div className={`w-11 h-11 rounded-lg flex items-center justify-center shrink-0 ${s.bg}`}>
+                         <s.icon className="w-5 h-5" />
                       </div>
-                      <span className="text-[10px] font-bold text-slate-400 bg-slate-50 px-2.5 py-1 rounded-full border border-slate-100 uppercase tracking-wider">{s.badge}</span>
+                      <span className="text-[10px] font-bold text-slate-400 bg-slate-50 px-2.5 py-1 rounded-full border border-slate-100 uppercase tracking-wider whitespace-nowrap">{s.badge}</span>
                     </div>
                     <div>
                       <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">{s.label}</p>
-                      <h2 className={`text-3xl font-bold ${s.color} tracking-tight`}>{s.val}</h2>
+                      <h2 className={`text-3xl font-bold ${s.color} tracking-tight tabular-nums`}>{s.val}</h2>
+                      {s.sub && (
+                        <p className="text-[10px] font-semibold text-slate-400 mt-1 leading-tight">{s.sub}</p>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -1250,8 +1412,8 @@ export default function App() {
                          <Send className="w-10 h-10 opacity-20" />
                          <span className="text-xs font-bold uppercase tracking-widest opacity-50 italic">Belum ada pesan terkirim hari ini</span>
                       </div>
-                    ) : stats.sentTodayList.map(d => (
-                      <div key={d.nopol} className="flex items-center justify-between p-4 rounded-xl border border-slate-100 bg-white shadow-sm hover:border-indigo-200 transition-all group">
+                    ) : stats.sentTodayList.map((d, idx) => (
+                      <div key={`today-${d.nopol}-${d.sent_at || idx}-${idx}`} className="flex items-center justify-between p-4 rounded-xl border border-slate-100 bg-white shadow-sm hover:border-indigo-200 transition-all group">
                         <div className="flex items-center gap-3 min-w-0">
                           <div className="w-10 h-10 rounded-lg bg-indigo-50 flex items-center justify-center font-bold text-indigo-600 text-xs border border-indigo-100 flex-shrink-0">
                             {d.nopol.slice(0, 2)}
@@ -1298,8 +1460,8 @@ export default function App() {
                          <CheckCircle className="w-10 h-10 opacity-20" />
                          <span className="text-xs font-bold uppercase tracking-widest opacity-50 italic">Tidak ada tunggakan pajak terdeteksi</span>
                       </div>
-                    ) : stats.overdue.map(d => (
-                      <div key={d.nopol} className="flex items-center justify-between p-4 rounded-xl border border-slate-100 bg-white shadow-sm hover:border-blue-200 transition-all group">
+                    ) : stats.overdue.map((d, idx) => (
+                      <div key={`overdue-${d.nopol}-${d.jatuh_tempo || ''}-${idx}`} className="flex items-center justify-between p-4 rounded-xl border border-slate-100 bg-white shadow-sm hover:border-blue-200 transition-all group">
                         <div className="flex items-center gap-4">
                           <div className="w-12 h-12 rounded-lg bg-slate-50 flex items-center justify-center font-bold text-slate-400 text-xs border border-slate-100">
                             {d.nopol.slice(0, 2)}
@@ -1340,8 +1502,8 @@ export default function App() {
                          <Shield className="w-10 h-10 opacity-20" />
                          <span className="text-xs font-bold uppercase tracking-widest opacity-50 italic">Belum ada jatuh tempo terdekat</span>
                       </div>
-                    ) : stats.dueSoon.map(d => (
-                      <div key={d.nopol} className="flex items-center justify-between p-4 rounded-xl border border-slate-100 bg-white shadow-sm hover:border-blue-200 transition-all group">
+                    ) : stats.dueSoon.map((d, idx) => (
+                      <div key={`duesoon-${d.nopol}-${d.jatuh_tempo || ''}-${idx}`} className="flex items-center justify-between p-4 rounded-xl border border-slate-100 bg-white shadow-sm hover:border-blue-200 transition-all group">
                         <div className="flex items-center gap-4">
                           <div className="w-12 h-12 rounded-lg bg-slate-50 flex items-center justify-center font-bold text-slate-400 text-xs border border-slate-100">
                              {d.nopol.slice(0, 2)}
@@ -1363,6 +1525,202 @@ export default function App() {
                     ) : (
                       <span className="text-[10px] font-bold text-slate-300 uppercase tracking-[0.2em]">Samsat Bangli Digital</span>
                     )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Pesan Terkirim Per Bulan */}
+              <div className="elegant-card overflow-hidden">
+                <div className="p-6 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 bg-teal-50 rounded-lg flex items-center justify-center shrink-0">
+                      <Calendar className="w-5 h-5 text-teal-600" />
+                    </div>
+                    <div>
+                      <h3 className="font-bold text-slate-900 text-sm tracking-tight uppercase">
+                        Pesan Terkirim Per Bulan
+                      </h3>
+                      <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider mt-0.5 tabular-nums">
+                        Bulan Ini ({stats.currentMonthLabel}): {stats.sentThisMonth} Terkirim · Tahun {selectedDashYear}: {stats.yearSentTotal} Terkirim
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5">
+                      <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Tahun</span>
+                      <select
+                        value={selectedDashYear}
+                        onChange={e => setSelectedDashYear(Number(e.target.value))}
+                        className="bg-transparent text-xs font-bold text-slate-800 outline-none cursor-pointer tabular-nums"
+                      >
+                        {stats.availableDashYears.map(yr => (
+                          <option key={yr} value={yr}>{yr}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <button
+                      onClick={() => {
+                        setReportMode('monthly');
+                        setCurrentTab('laporan');
+                      }}
+                      className="px-3.5 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all active:scale-95 whitespace-nowrap"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      <span>Laporan {stats.selectedMonthData.label} {selectedDashYear}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {stats.sentWithoutDate > 0 && (
+                  <div className="px-6 py-2.5 bg-amber-50/70 border-b border-amber-100 flex items-center gap-2 text-[11px] font-semibold text-amber-800">
+                    <Info className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                    <span>
+                      Terdapat <strong className="tabular-nums">{stats.sentWithoutDate}</strong> data berstatus terkirim lama tanpa tanggal kirim WA tercatat, sehingga tidak dimasukkan ke hitungan bulan tertentu (tetap terhitung di Total Terkirim: <strong className="tabular-nums">{stats.sent}</strong>).
+                    </span>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-slate-100">
+                  {/* Left: 12-Month Bar Chart & Clickable Month Grid */}
+                  <div className="lg:col-span-7 p-6 bg-slate-50/20 space-y-6">
+                    <div className="flex items-end justify-between gap-1.5 sm:gap-2 h-44 pt-6 px-1 border-b border-slate-200/80 pb-3">
+                      {stats.monthlyCountsInYear.map(m => {
+                        const heightPct = m.count > 0 ? Math.max(10, Math.round((m.count / stats.maxMonthlyInYear) * 100)) : 4;
+                        const isSelected = m.monthIndex === selectedDashMonth;
+                        return (
+                          <button
+                            key={m.label}
+                            type="button"
+                            onClick={() => setSelectedDashMonth(m.monthIndex)}
+                            title={`${m.label} ${selectedDashYear}: ${m.count} pesan terkirim`}
+                            className="flex-1 flex flex-col items-center justify-end h-full group cursor-pointer focus:outline-none"
+                          >
+                            <span
+                              className={`text-[10px] font-bold tabular-nums mb-1 transition-colors ${
+                                isSelected
+                                  ? 'text-teal-700'
+                                  : m.count > 0
+                                  ? 'text-slate-600 group-hover:text-teal-600'
+                                  : 'text-slate-300'
+                              }`}
+                            >
+                              {m.count}
+                            </span>
+                            <div className="w-full max-w-[30px] flex-1 flex items-end justify-center">
+                              <div
+                                style={{ height: `${heightPct}%` }}
+                                className={`w-full rounded-t-md transition-all duration-300 ${
+                                  isSelected
+                                    ? 'bg-teal-600 shadow-sm shadow-teal-600/30'
+                                    : m.isCurrentMonth
+                                    ? 'bg-indigo-500 group-hover:bg-teal-500'
+                                    : m.count > 0
+                                    ? 'bg-teal-300/90 group-hover:bg-teal-500'
+                                    : 'bg-slate-200/80 group-hover:bg-slate-300'
+                                }`}
+                              />
+                            </div>
+                            <span
+                              className={`text-[10px] font-bold uppercase tracking-wider mt-2 ${
+                                isSelected
+                                  ? 'text-teal-700'
+                                  : m.isCurrentMonth
+                                  ? 'text-indigo-600'
+                                  : 'text-slate-400 group-hover:text-slate-700'
+                              }`}
+                            >
+                              {m.shortLabel}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-2.5">
+                      {stats.monthlyCountsInYear.map(m => {
+                        const isSelected = m.monthIndex === selectedDashMonth;
+                        return (
+                          <button
+                            key={`card-${m.label}`}
+                            type="button"
+                            onClick={() => setSelectedDashMonth(m.monthIndex)}
+                            className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                              isSelected
+                                ? 'bg-teal-50 border-teal-400 shadow-xs'
+                                : m.isCurrentMonth
+                                ? 'bg-indigo-50/40 border-indigo-200 hover:border-teal-300'
+                                : 'bg-white border-slate-200/80 hover:border-slate-300'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1">
+                              <span className={`text-[10px] font-bold uppercase tracking-wider ${
+                                isSelected ? 'text-teal-700' : m.isCurrentMonth ? 'text-indigo-600' : 'text-slate-500'
+                              }`}>
+                                {m.shortLabel}
+                              </span>
+                              {m.isCurrentMonth && (
+                                <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 shrink-0" title="Bulan Berjalan" />
+                              )}
+                            </div>
+                            <p className={`text-lg font-bold tabular-nums mt-0.5 ${
+                              isSelected ? 'text-teal-800' : m.count > 0 ? 'text-slate-900' : 'text-slate-300'
+                            }`}>
+                              {m.count}
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Right: Detail list of messages sent in selected month */}
+                  <div className="lg:col-span-5 flex flex-col bg-white">
+                    <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-2">
+                      <div>
+                        <h4 className="font-bold text-slate-900 text-xs uppercase tracking-wider">
+                          Daftar Terkirim · {stats.selectedMonthData.label} {selectedDashYear}
+                        </h4>
+                        <p className="text-[10px] text-slate-400 font-semibold mt-0.5">
+                          Klik bulan di sebelah kiri untuk melihat detail bulan lain
+                        </p>
+                      </div>
+                      <span className="text-[10px] font-bold text-teal-700 bg-teal-50 px-2.5 py-1 rounded-lg border border-teal-100 tabular-nums whitespace-nowrap">
+                        {stats.selectedMonthData.count} Terkirim
+                      </span>
+                    </div>
+
+                    <div className="p-5 space-y-3 max-h-[340px] overflow-auto custom-scrollbar flex-1">
+                      {stats.selectedMonthData.items.length === 0 ? (
+                        <div className="text-center py-14 text-slate-300 flex flex-col items-center gap-2.5">
+                          <Calendar className="w-9 h-9 opacity-25" />
+                          <span className="text-xs font-bold uppercase tracking-wider opacity-60">
+                            Belum ada pesan terkirim pada {stats.selectedMonthData.label} {selectedDashYear}
+                          </span>
+                        </div>
+                      ) : (
+                        stats.selectedMonthData.items.map((d, idx) => (
+                          <div
+                            key={`month-${d.nopol}-${d.sent_at || d.timestamp || ''}-${idx}`}
+                            className="flex items-center justify-between p-3.5 rounded-xl border border-slate-100 bg-white shadow-xs hover:border-teal-200 transition-all"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="w-9 h-9 rounded-lg bg-teal-50 flex items-center justify-center font-bold text-teal-700 text-xs border border-teal-100 shrink-0">
+                                {d.nopol.slice(0, 2)}
+                              </div>
+                              <div className="min-w-0 truncate">
+                                <p className="text-sm font-bold text-slate-900 tracking-tight truncate">{d.nopol}</p>
+                                <p className="text-[10px] font-medium text-slate-400 uppercase tracking-wider truncate">{d.nama}</p>
+                              </div>
+                            </div>
+                            <div className="text-right shrink-0 ml-2">
+                              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200 inline-flex items-center gap-1">
+                                <CheckCheck className="w-3 h-3 text-emerald-600" /> {formatSentDateTimeFull(d.sent_at, d.timestamp)}
+                              </span>
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1468,7 +1826,7 @@ export default function App() {
                       {filteredTableData.length === 0 ? (
                         <tr><td colSpan={6} className="py-20 text-center text-slate-300 font-medium text-xs">Belum ada data tersedia...</td></tr>
                       ) : filteredTableData.map((d, i) => (
-                        <tr key={d.nopol} className="hover:bg-slate-50/50 transition-all group">
+                        <tr key={`table-${d.nopol}-${d.jatuh_tempo || ''}-${i}`} className="hover:bg-slate-50/50 transition-all group">
                           <td className="px-8 py-4 text-center text-slate-300 font-mono text-[11px] font-bold">{(i + 1).toString().padStart(2, '0')}</td>
                           <td className="px-4 py-4">
                             <span className="px-3 py-1 bg-slate-900 text-white rounded-md text-xs font-bold tracking-wider inline-block">{d.nopol}</span>
@@ -1733,11 +2091,11 @@ export default function App() {
                         <span className="text-xs font-bold uppercase tracking-widest opacity-60">Tidak ada data yang sesuai filter</span>
                       </div>
                     ) : (
-                      filteredBlastData.map(d => {
+                      filteredBlastData.map((d, idx) => {
                         const isSent = d.status === 'sent';
                         return (
                           <div 
-                            key={d.nopol} 
+                            key={`blast-grid-${d.nopol}-${d.jatuh_tempo || ''}-${idx}`} 
                             className={`p-5 rounded-2xl border transition-all flex flex-col justify-between ${
                               isSent 
                                 ? 'bg-gradient-to-b from-emerald-50/50 via-white to-white border-emerald-200/90 shadow-sm hover:border-emerald-400' 
@@ -1864,7 +2222,7 @@ export default function App() {
                           filteredBlastData.map((d, idx) => {
                             const isSent = d.status === 'sent';
                             return (
-                              <tr key={d.nopol} className={`hover:bg-slate-50/80 transition-all ${isSent ? 'bg-emerald-50/20' : ''}`}>
+                              <tr key={`blast-table-${d.nopol}-${d.jatuh_tempo || ''}-${idx}`} className={`hover:bg-slate-50/80 transition-all ${isSent ? 'bg-emerald-50/20' : ''}`}>
                                 <td className="px-5 py-4 text-center font-mono text-slate-400 text-xs font-bold">
                                   {(idx + 1).toString().padStart(2, '0')}
                                 </td>
@@ -2308,7 +2666,13 @@ export default function App() {
               exit={{ opacity: 0 }}
               className="print-report-wrapper max-w-7xl mx-auto pb-12 print:max-w-none print:pb-0"
             >
-              <ReportView allData={allData} onRefresh={loadFromGoogleSheet} initialMode={reportMode} />
+              <ReportView
+                allData={allData}
+                onRefresh={loadFromGoogleSheet}
+                initialMode={reportMode}
+                initialMonth={selectedDashMonth}
+                initialYear={selectedDashYear}
+              />
             </motion.div>
           )}
         </AnimatePresence>
