@@ -17,8 +17,6 @@ interface ReportViewProps {
   allData: TaxPayer[];
   onRefresh?: () => void;
   initialMode?: 'executive' | 'monthly';
-  initialMonth?: number;
-  initialYear?: number;
 }
 
 // Sample reference data from the user's uploaded spreadsheet image
@@ -54,9 +52,7 @@ const SAMPLE_IMAGE_DATA = {
 export const ReportView: React.FC<ReportViewProps> = ({
   allData,
   onRefresh,
-  initialMode = 'executive',
-  initialMonth,
-  initialYear
+  initialMode = 'executive'
 }) => {
   const [reportMode, setReportMode] = useState<'executive' | 'monthly'>(initialMode);
   // If system has real data, default to live data; if empty, show sample data
@@ -366,12 +362,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
       </div>
 
       {reportMode === 'monthly' ? (
-        <MonthlyMonevReport
-          allData={allData}
-          useSampleData={useSampleData}
-          initialMonth={initialMonth}
-          initialYear={initialYear}
-        />
+        <MonthlyMonevReport allData={allData} useSampleData={useSampleData} />
       ) : (
         <div className="bg-white rounded-2xl p-6 sm:p-8 border border-slate-200 shadow-sm print:border-none print:shadow-none print:p-0">
         
